@@ -54,7 +54,7 @@
         }
     },
     "default_port": 5000,
-    "relay_url": "",
+    "relay_url": "https://fighting-game-iv04.onrender.com/",
     "prompts_dir": ["prompts"],
     "state_dir": ["output", "state"],
     "output_dir": ["output"]
