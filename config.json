@@ -1,0 +1,61 @@
+{
+    "model": "gpt-5-nano",
+    "initial_hp": 500,
+    "initial_sp": 100,
+    "max_sp": 100,
+    "sp_regen_per_round": 20,
+    "min_damage": 30,
+    "max_damage": 130,
+    "min_sp_cost": 15,
+    "max_sp_cost": 80,
+    "element_advantage_multiplier": 1.3,
+    "element_disadvantage_multiplier": 0.75,
+    "combo_multipliers": {
+        "0": 1.0,
+        "1": 1.2,
+        "2": 1.35
+    },
+    "pve_difficulties": {
+        "C": {
+            "title": "C 級｜見習武者（新手陪練）",
+            "ai_name": "AI 見習武者 [C]",
+            "hp": 450,
+            "sp": 100,
+            "sp_regen": 15,
+            "summary": "HP 450、每回合 +15 SP；招式直覺單純，不主動克制屬性，也不刻意構築連招。",
+            "strategy_directive": "你是 C 級見習武者。請出招直接單純，偏愛物理或隨機單一元素，不刻意針對對手屬性反制，也不要刻意設計複雜的二段元素連招，偶爾可使用稍高消耗的魯莽攻擊。"
+        },
+        "B": {
+            "title": "B 級｜道館格鬥家（標準對手）",
+            "ai_name": "AI 道館格鬥家 [B]",
+            "hp": 500,
+            "sp": 100,
+            "sp_regen": 20,
+            "summary": "HP 500、每回合 +20 SP；會控管 SP 避免枯竭，並嘗試銜接 Tier 1 基礎連招。",
+            "strategy_directive": "你是 B 級道館格鬥家。請穩健控管 SP（低於 35 時改用輕巧招式避免施法失敗或歸零），可嘗試與上一招形成 Tier 1 基礎動作銜接或同屬性遞進，但無須過度猜測對手的屬性克制。"
+        },
+        "A": {
+            "title": "A 級｜元素大師（進階強敵）",
+            "ai_name": "AI 元素大師 [A]",
+            "hp": 550,
+            "sp": 100,
+            "sp_regen": 20,
+            "summary": "HP 550、每回合 +20 SP；會針對玩家近期屬性選用克制屬性，並積極打出 Tier 2 元素連招。",
+            "strategy_directive": "你是 A 級元素大師。請仔細觀察對手最近兩回合的常用屬性，主動選擇能克制對手的屬性（火>風>雷>水>火），並積極透過『水→雷』、『風→火』、『火→風』、『水→風』或『鋪場→引爆』構築 Tier 2 精妙連招，同時嚴格避免自身 SP 歸零。"
+        },
+        "S": {
+            "title": "S 級｜無極宗師（終極魔王）",
+            "ai_name": "AI 無極宗師 [S]",
+            "hp": 600,
+            "sp": 100,
+            "sp_regen": 25,
+            "summary": "HP 600、每回合 +25 SP；具備高強度心理博弈，預判玩家連招並以克制屬性打斷，同時精算自身與對手 SP 枯竭線。",
+            "strategy_directive": "你是 S 級無極宗師。請全面分析雙方歷史招式與剩餘 SP：1. 預判對手下一回合最可能接出的連招屬性，主動出克制屬性壓制；2. 精準規劃兩回合一組的 Tier 2 精妙連招（如先潑水或造霧鋪場，下回合立刻接雷電或爆風引爆）；3. 嚴格控管自身 SP 永不輕易歸零，當對手 SP 偏低時以高壓攻勢逼迫對手失誤。"
+        }
+    },
+    "default_port": 5000,
+    "relay_url": "",
+    "prompts_dir": ["prompts"],
+    "state_dir": ["output", "state"],
+    "output_dir": ["output"]
+}

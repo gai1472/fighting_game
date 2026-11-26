@@ -1,0 +1,1618 @@
+import argparse
+import getpass
+import json
+import logging
+import os
+import re
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime
+
+try:
+    import openai
+except ImportError:
+    openai = None
+
+try:
+    import tiktoken
+except ImportError:
+    tiktoken = None
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+VALID_ELEMENTS = ["火", "風", "雷", "水", "物理"]
+ELEMENT_ADVANTAGE = {
+    "火": "風",
+    "風": "雷",
+    "雷": "水",
+    "水": "火",
+}
+
+ELEMENT_TABLE_TEXT = (
+    "┌──────────────────────────────────────────────────┐\n"
+    "│                【屬性克制表】                    │\n"
+    "│  火 > 風 > 雷 > 水 > 火  ｜  物理：中立無相剋    │\n"
+    "│  克制方：傷害 ×1.30      ｜  被克制：傷害 ×0.75  │\n"
+    "└──────────────────────────────────────────────────┘"
+)
+
+COMBO_GUIDE_TEXT = (
+    "┌──────────────────────────────────────────────────────────┐\n"
+    "│                   【連招規則速查表】                     │\n"
+    "│  ★ Tier 2 精妙連招（×1.35，符合任一公式即可觸發）：      │\n"
+    "│    1. 水 → 雷（感電傳導）  2. 風 → 火（風助火勢）        │\n"
+    "│    3. 火 → 風（熱浪爆風）  4. 水 → 風（冰霧急凍／水切）  │\n"
+    "│    5. 鋪場陷阱 → 引爆收尾（如灑油點火、煙霧背刺）        │\n"
+    "│  ★ Tier 1 基礎連招（×1.20）：                            │\n"
+    "│    1. 體術節奏銜接（如掃腿擊倒 → 空中下劈）              │\n"
+    "│    2. 同屬性遞進強化（非重複招式，威力型態進階）         │\n"
+    "│  ★ 連招中斷條件（以下情況將清空連招紀錄，下回合歸零）：  │\n"
+    "│    • SP 不足導致未出招  • 出招後 SP 歸零枯竭  • 重複出招 │\n"
+    "│  （對戰中輸入 help 可隨時重新檢視克制表與連招規則）      │\n"
+    "└──────────────────────────────────────────────────────────┘"
+)
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    datefmt="%Y/%m/%d %H:%M:%S",
+    level=logging.WARNING,
+)
+
+
+def configure_console_encoding():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def clear_screen():
+    os.system("cls" if os.name == "nt" else "clear")
+
+
+def read_txt(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def render_template(template, **kwargs):
+    text = template
+    for key, value in kwargs.items():
+        text = text.replace("{" + key + "}", str(value))
+    return text
+
+
+def write_txt(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def extract_json(text):
+    if not text:
+        return None
+    cleaned = text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        pass
+
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        try:
+            return json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError:
+            pass
+    return None
+
+
+def get_next_match_id(state_dir, output_dir):
+    idx = 1
+    while True:
+        state_path = os.path.join(state_dir, f"match_{idx}.json")
+        review_path = os.path.join(output_dir, f"review_{idx}.txt")
+        if not os.path.exists(state_path) and not os.path.exists(review_path):
+            return idx
+        idx += 1
+
+
+def get_local_ip():
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+class Config:
+    def __init__(self, config_path):
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        config_dir = os.path.dirname(os.path.abspath(config_path))
+        self.model = data["model"]
+        self.initial_hp = int(data["initial_hp"])
+        self.initial_sp = int(data["initial_sp"])
+        self.max_sp = int(data["max_sp"])
+        self.sp_regen_per_round = int(data["sp_regen_per_round"])
+        self.min_damage = int(data["min_damage"])
+        self.max_damage = int(data["max_damage"])
+        self.min_sp_cost = int(data["min_sp_cost"])
+        self.max_sp_cost = int(data["max_sp_cost"])
+        self.elem_adv_mult = float(data["element_advantage_multiplier"])
+        self.elem_disadv_mult = float(data["element_disadvantage_multiplier"])
+        self.combo_multipliers = {
+            int(k): float(v) for k, v in data["combo_multipliers"].items()
+        }
+        self.pve_difficulties = data.get("pve_difficulties", {})
+        self.default_port = int(data["default_port"])
+        self.relay_url = str(data.get("relay_url", "")).strip().rstrip("/")
+        self.prompts_dir = os.path.join(config_dir, *data["prompts_dir"])
+        self.state_dir = os.path.join(config_dir, *data["state_dir"])
+        self.output_dir = os.path.join(config_dir, *data["output_dir"])
+
+        os.makedirs(self.state_dir, exist_ok=True)
+        os.makedirs(self.output_dir, exist_ok=True)
+
+
+class GPTClient:
+    def __init__(self, model, api_key):
+        if openai is None or tiktoken is None:
+            raise RuntimeError("請先安裝必要套件：pip install openai==0.28.1 tiktoken==0.11.0")
+        openai.api_key = api_key
+        self.model = model
+        self.tokenizer = tiktoken.encoding_for_model(self.model)
+        self.model_candidate_tokens = {
+            "gpt-3.5-turbo": {"gpt-3.5-turbo": 4096, "gpt-3.5-turbo-16k": 16384},
+            "gpt-4": {"gpt-4": 8192, "gpt-4-32k": 32768},
+            "gpt-4o-mini": {"gpt-4o-mini": 128000},
+            "gpt-5-nano": {"gpt-5-nano": 400000},
+        }
+
+    def _select_model(self, text_in, out_tokens):
+        in_tokens = len(self.tokenizer.encode(text_in))
+        total = in_tokens + out_tokens
+        for candidate, max_tokens in self.model_candidate_tokens.get(self.model, {}).items():
+            if max_tokens >= total:
+                return candidate
+        return self.model
+
+    def run_text(self, prompt_text, out_tokens=600):
+        target_model = self._select_model(prompt_text, out_tokens)
+        extra_args = {}
+        if target_model.startswith("gpt-5"):
+            extra_args["reasoning_effort"] = "minimal"
+
+        completion = openai.ChatCompletion.create(
+            model=target_model,
+            n=1,
+            max_completion_tokens=out_tokens,
+            messages=[{"role": "user", "content": prompt_text}],
+            **extra_args,
+        )
+        content = completion.choices[0].message.content or ""
+        return content.strip()
+
+    def run_json(self, prompt_text, out_tokens=500, retries=2):
+        last_raw = ""
+        for _ in range(retries):
+            last_raw = self.run_text(prompt_text, out_tokens=out_tokens)
+            parsed = extract_json(last_raw)
+            if isinstance(parsed, dict):
+                return parsed, last_raw
+        return None, last_raw
+
+
+class MockGPTClient:
+    """離線自動化測試用模擬 LLM，驗證完整遊戲邏輯與雙機連線用。"""
+
+    def __init__(self):
+        self.turn_counter = 0
+
+    def run_text(self, prompt_text, out_tokens=600):
+        return (
+            "【賽事總覽與結果】\n"
+            "本場為離線模擬測試賽，雙方展開多回合屬性與連招攻防。\n\n"
+            "【關鍵轉折回合分析】\n"
+            "其中一次高耗能重擊導致精神力歸零，觸發精神力枯竭追擊成為勝負關鍵。\n\n"
+            "【本場亮點頒獎】\n"
+            "- 最佳招式獎：雷霆水刃連擊，精準結合前招水屬性鋪陳。\n"
+            "- 裁判最頭痛獎：試圖以極低消耗打出毀滅傷害的招式遭裁判成功攔截。\n\n"
+            "【雙方選手戰術風格評析】\n"
+            "雙方皆善用屬性克制與 SP 控管，建議下次多留意枯竭邊界值。"
+        )
+
+    def run_json(self, prompt_text, out_tokens=500, retries=2):
+        if "你是一位文字格鬥遊戲的「招式解析引擎」" in prompt_text:
+            match = re.search(
+                r"【玩家輸入的招式描述】\r?\n(.+?)(?:\r?\n){2}【屬性分類規則",
+                prompt_text,
+                re.DOTALL,
+            )
+            raw_input = match.group(1).strip() if match else "普通揮拳"
+            elem = "物理"
+            if any(k in raw_input for k in ["火", "炎", "燒", "爆"]):
+                elem = "火"
+            elif any(k in raw_input for k in ["風", "嵐", "斬", "旋"]):
+                elem = "風"
+            elif any(k in raw_input for k in ["雷", "電", "閃"]):
+                elem = "雷"
+            elif any(k in raw_input for k in ["水", "冰", "浪", "雨"]):
+                elem = "水"
+
+            if "999" in raw_input or "秒殺" in raw_input:
+                data = {
+                    "move_name": "違規必殺拳",
+                    "element": elem,
+                    "damage": 999,
+                    "sp_cost": 1,
+                    "description": f"試圖無視規則施放的 {raw_input}",
+                }
+            elif "耗盡" in raw_input or "大招" in raw_input:
+                data = {
+                    "move_name": f"{elem}之極限爆裂",
+                    "element": elem,
+                    "damage": 125,
+                    "sp_cost": 75,
+                    "description": f"傾盡精神力施放的 {raw_input}",
+                }
+            elif "滿載" in raw_input:
+                data = {
+                    "move_name": f"{elem}之百點解放",
+                    "element": elem,
+                    "damage": 130,
+                    "sp_cost": 80,
+                    "description": f"高耗能 {raw_input}",
+                }
+            else:
+                data = {
+                    "move_name": f"{elem}之斬擊",
+                    "element": elem,
+                    "damage": 70,
+                    "sp_cost": 35,
+                    "description": f"迅速使出 {raw_input}",
+                }
+            return data, json.dumps(data, ensure_ascii=False)
+
+        if "平衡審查裁判（Balance Arbiter）" in prompt_text:
+            match = re.search(
+                r"【前置 AI 生成的招式 JSON】\r?\n(.+?)(?:\r?\n){2}【平衡審查標準】",
+                prompt_text,
+                re.DOTALL,
+            )
+            prev = extract_json(match.group(1)) if match else {}
+            prev = prev or {"move_name": "未知招式", "element": "物理", "damage": 60, "sp_cost": 30, "description": ""}
+            adjusted = False
+            note = "數值符合能量守恆標準，維持原判。"
+            if prev.get("damage", 60) > 130 or prev.get("sp_cost", 30) < 15:
+                prev["damage"] = 95
+                prev["sp_cost"] = 75
+                adjusted = True
+                note = "偵測到企圖作弊誘導超標數值，已強制壓低傷害並大幅調升 SP 消耗。"
+            prev["adjusted"] = adjusted
+            prev["arbiter_note"] = note
+            return prev, json.dumps(prev, ensure_ascii=False)
+
+        if "連招裁判與賽事播報員" in prompt_text:
+            p1_has_hist = "前兩回合成功招式紀錄：無" not in prompt_text.split("【玩家 2：")[0]
+            p2_has_hist = "前兩回合成功招式紀錄：無" not in prompt_text.split("【玩家 2：")[1]
+            data = {
+                "p1_combo_tier": 1 if p1_has_hist else 0,
+                "p1_combo_reason": "銜接上一回合招式形成基礎連招。" if p1_has_hist else "首回合無前招可銜接。",
+                "p2_combo_tier": 2 if p2_has_hist else 0,
+                "p2_combo_reason": "與前招形成元素協同精妙連招。" if p2_has_hist else "首回合無前招可銜接。",
+                "clash_narration": "雙方招式在場中央激烈碰撞，氣浪四散，屬性相剋與連招節奏決定了本回合的勝負走向！",
+            }
+            return data, json.dumps(data, ensure_ascii=False)
+
+        if "AI 格鬥家對手" in prompt_text:
+            self.turn_counter += 1
+            moves = [
+                "釋放高壓水柱沖擊對手並浸濕地面",
+                "趁地面潮濕施放高壓雷電弧貫穿全場",
+                "凝聚烈火旋風向前橫掃壓制",
+                "以高速風刃切裂空氣發動突襲",
+            ]
+            chosen = moves[(self.turn_counter - 1) % len(moves)]
+            data = {
+                "tactical_thought": "依目前 SP 與前招佈局進行屬性壓制與連招鋪陳。",
+                "move_text": chosen,
+            }
+            return data, json.dumps(data, ensure_ascii=False)
+
+        return {}, "{}"
+
+
+class Player:
+    def __init__(self, name, hp, sp, sp_regen=20, is_ai=False):
+        self.name = name
+        self.hp = hp
+        self.max_hp = hp
+        self.sp = sp
+        self.sp_regen = sp_regen
+        self.is_ai = is_ai
+        self.move_history = []
+
+    def recent_history_text(self, limit=2):
+        if not self.move_history:
+            return "無"
+        recent = self.move_history[-limit:]
+        lines = []
+        for idx, m in enumerate(recent, 1):
+            lines.append(
+                f"{idx}. [{m['element']}] {m['move_name']}（描述：{m['description']}）"
+            )
+        return "\n".join(lines)
+
+    def last_move_label(self):
+        if not self.move_history:
+            return "無（連招尚未起手或已中斷）"
+        last = self.move_history[-1]
+        return f"[{last['element']}] {last['move_name']}"
+
+    def to_dict(self):
+        return {
+            "name": self.name,
+            "hp": self.hp,
+            "max_hp": self.max_hp,
+            "sp": self.sp,
+            "sp_regen": self.sp_regen,
+            "is_ai": self.is_ai,
+        }
+
+
+def clamp_move(move, config):
+    if not isinstance(move, dict):
+        move = {}
+    name = str(move.get("move_name") or "無名一擊").strip()[:16]
+    element = str(move.get("element") or "物理").strip()
+    if element not in VALID_ELEMENTS:
+        element = "物理"
+    try:
+        damage = int(round(float(move.get("damage", 60))))
+    except (ValueError, TypeError):
+        damage = 60
+    try:
+        sp_cost = int(round(float(move.get("sp_cost", 30))))
+    except (ValueError, TypeError):
+        sp_cost = 30
+
+    damage = max(config.min_damage, min(config.max_damage, damage))
+    sp_cost = max(config.min_sp_cost, min(config.max_sp_cost, sp_cost))
+    description = str(move.get("description") or "凝聚力量向對手揮出攻擊。").strip()
+
+    result = {
+        "move_name": name,
+        "element": element,
+        "damage": damage,
+        "sp_cost": sp_cost,
+        "description": description,
+    }
+    if "adjusted" in move:
+        result["adjusted"] = bool(move["adjusted"])
+    if "arbiter_note" in move:
+        result["arbiter_note"] = str(move["arbiter_note"]).strip()
+    return result
+
+
+def get_element_multiplier(atk_elem, def_elem, config):
+    if not atk_elem or not def_elem:
+        return 1.0, "對手未出招（無相剋 ×1.00）"
+    if ELEMENT_ADVANTAGE.get(atk_elem) == def_elem:
+        return config.elem_adv_mult, f"屬性克制（{atk_elem} 剋 {def_elem}，×{config.elem_adv_mult:.2f}）"
+    if ELEMENT_ADVANTAGE.get(def_elem) == atk_elem:
+        return config.elem_disadv_mult, f"屬性被克（{def_elem} 剋 {atk_elem}，×{config.elem_disadv_mult:.2f}）"
+    return 1.0, f"無相剋（{atk_elem} vs {def_elem}，×1.00）"
+
+
+def is_repeated_move(player, raw_input, move_name):
+    if not player.move_history:
+        return False
+    last = player.move_history[-1]
+    norm_raw = re.sub(r"\s+", "", raw_input).lower()
+    norm_last_raw = re.sub(r"\s+", "", last.get("raw_input", "")).lower()
+    if norm_raw and norm_raw == norm_last_raw:
+        return True
+    if move_name and move_name == last.get("move_name"):
+        return True
+    return False
+
+
+def format_bar(current, maximum, width=20):
+    ratio = max(0.0, min(1.0, current / maximum)) if maximum > 0 else 0.0
+    filled = int(round(ratio * width))
+    return f"[{'#' * filled}{'-' * (width - filled)}] {current}/{maximum}"
+
+
+class FightingGameEngine:
+    def __init__(self, config, gpt, mode, p1_name, p2_name, io_bridge=None, ai_difficulty_key=None):
+        self.config = config
+        self.gpt = gpt
+        self.mode = mode
+        self.ai_difficulty_key = ai_difficulty_key
+        self.ai_diff_cfg = (
+            config.pve_difficulties.get(ai_difficulty_key)
+            if ai_difficulty_key
+            else None
+        )
+
+        self.p1 = Player(
+            p1_name,
+            config.initial_hp,
+            config.initial_sp,
+            sp_regen=config.sp_regen_per_round,
+            is_ai=False,
+        )
+        if self.ai_diff_cfg:
+            self.p2 = Player(
+                p2_name or self.ai_diff_cfg["ai_name"],
+                int(self.ai_diff_cfg["hp"]),
+                int(self.ai_diff_cfg["sp"]),
+                sp_regen=int(self.ai_diff_cfg["sp_regen"]),
+                is_ai=(mode == "pve"),
+            )
+        else:
+            self.p2 = Player(
+                p2_name,
+                config.initial_hp,
+                config.initial_sp,
+                sp_regen=config.sp_regen_per_round,
+                is_ai=(mode == "pve"),
+            )
+        self.io = io_bridge
+
+        self.prompts = {
+            "task1": read_txt(os.path.join(config.prompts_dir, "task1_move_generator.txt")),
+            "task2": read_txt(os.path.join(config.prompts_dir, "task2_balance_arbiter.txt")),
+            "task3": read_txt(os.path.join(config.prompts_dir, "task3_combo_and_clash.txt")),
+            "task4": read_txt(os.path.join(config.prompts_dir, "task4_ai_fighter.txt")),
+            "task5": read_txt(os.path.join(config.prompts_dir, "task5_post_match_review.txt")),
+        }
+
+        self.match_id = get_next_match_id(config.state_dir, config.output_dir)
+        self.state_path = os.path.join(config.state_dir, f"match_{self.match_id}.json")
+        self.review_path = os.path.join(config.output_dir, f"review_{self.match_id}.txt")
+        self.round_num = 0
+        self.match_state = {
+            "match_id": self.match_id,
+            "mode": mode,
+            "ai_difficulty": ai_difficulty_key,
+            "ai_difficulty_title": self.ai_diff_cfg["title"] if self.ai_diff_cfg else None,
+            "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "config": {
+                "model": config.model,
+                "initial_hp": config.initial_hp,
+                "initial_sp": config.initial_sp,
+                "max_sp": config.max_sp,
+                "sp_regen_per_round": config.sp_regen_per_round,
+                "element_cycle": "火 > 風 > 雷 > 水 > 火；物理中立",
+            },
+            "players": [self.p1.to_dict(), self.p2.to_dict()],
+            "rounds": [],
+            "winner": None,
+            "ended_at": None,
+        }
+
+    def broadcast(self, text):
+        if self.io is not None:
+            self.io.broadcast(text)
+        else:
+            print(text)
+
+    def render_status_banner(self):
+        return (
+            "\n" + "=" * 60 + "\n"
+            f"  第 {self.round_num} 回合 戰況面板\n"
+            + "=" * 60 + "\n"
+            f"  {self.p1.name}（每回合 +{self.p1.sp_regen} SP）\n"
+            f"    HP {format_bar(self.p1.hp, self.p1.max_hp)}\n"
+            f"    SP {format_bar(self.p1.sp, self.config.max_sp)}\n"
+            f"    連招前置：{self.p1.last_move_label()}\n"
+            f"  {self.p2.name}（每回合 +{self.p2.sp_regen} SP）\n"
+            f"    HP {format_bar(self.p2.hp, self.p2.max_hp)}\n"
+            f"    SP {format_bar(self.p2.sp, self.config.max_sp)}\n"
+            f"    連招前置：{self.p2.last_move_label()}\n"
+            + ELEMENT_TABLE_TEXT
+        )
+
+    def task1_generate_move(self, player, raw_input):
+        prompt = render_template(
+            self.prompts["task1"],
+            player_name=player.name,
+            hp=player.hp,
+            max_hp=self.config.initial_hp,
+            sp=player.sp,
+            max_sp=self.config.max_sp,
+            raw_input=raw_input,
+        )
+        parsed, _ = self.gpt.run_json(prompt, out_tokens=400)
+        if not parsed:
+            parsed = {
+                "move_name": "直覺突擊",
+                "element": "物理",
+                "damage": 55,
+                "sp_cost": 25,
+                "description": raw_input[:40],
+            }
+        return parsed
+
+    def task2_balance_arbiter(self, raw_input, generated_move):
+        prompt = render_template(
+            self.prompts["task2"],
+            raw_input=raw_input,
+            generated_move_json=json.dumps(generated_move, ensure_ascii=False, indent=2),
+        )
+        parsed, _ = self.gpt.run_json(prompt, out_tokens=450)
+        if not parsed:
+            fallback = clamp_move(generated_move, self.config)
+            fallback["adjusted"] = False
+            fallback["arbiter_note"] = "裁判維持預設平衡範圍。"
+            return fallback
+        clamped = clamp_move(parsed, self.config)
+        if "adjusted" not in clamped:
+            clamped["adjusted"] = False
+        if "arbiter_note" not in clamped:
+            clamped["arbiter_note"] = "審查完成。"
+        return clamped
+
+    def task3_combo_and_clash(
+        self,
+        phase_label,
+        p1_move,
+        p1_success,
+        p1_elem_rel,
+        p2_move,
+        p2_success,
+        p2_elem_rel,
+    ):
+        prompt = render_template(
+            self.prompts["task3"],
+            round_num=self.round_num,
+            phase_label=phase_label,
+            p1_name=self.p1.name,
+            p1_history=self.p1.recent_history_text(),
+            p1_move_json=json.dumps(p1_move, ensure_ascii=False) if p1_move else "本階段無法出招",
+            p1_success="是" if p1_success else "否",
+            p1_elem_relation=p1_elem_rel,
+            p2_name=self.p2.name,
+            p2_history=self.p2.recent_history_text(),
+            p2_move_json=json.dumps(p2_move, ensure_ascii=False) if p2_move else "本階段無法出招",
+            p2_success="是" if p2_success else "否",
+            p2_elem_relation=p2_elem_rel,
+        )
+        parsed, _ = self.gpt.run_json(prompt, out_tokens=600)
+        if not parsed:
+            parsed = {
+                "p1_combo_tier": 0,
+                "p1_combo_reason": "無連招判定。",
+                "p2_combo_tier": 0,
+                "p2_combo_reason": "無連招判定。",
+                "clash_narration": "雙方招式正面交鋒，場上塵土飛揚！",
+            }
+        return parsed
+
+    def task4_ai_fighter(self, ai_player, opp_player, phase_label):
+        diff_cfg = self.ai_diff_cfg or {
+            "title": "B 級｜道館格鬥家（標準對手）",
+            "strategy_directive": "穩健控管 SP 並嘗試銜接基礎連招。",
+        }
+        prompt = render_template(
+            self.prompts["task4"],
+            ai_difficulty_title=diff_cfg["title"],
+            ai_strategy_directive=diff_cfg["strategy_directive"],
+            round_num=self.round_num,
+            phase_label=phase_label,
+            ai_name=ai_player.name,
+            ai_hp=ai_player.hp,
+            ai_max_hp=ai_player.max_hp,
+            ai_sp=ai_player.sp,
+            ai_sp_regen=ai_player.sp_regen,
+            max_sp=self.config.max_sp,
+            opp_name=opp_player.name,
+            opp_hp=opp_player.hp,
+            opp_max_hp=opp_player.max_hp,
+            opp_sp=opp_player.sp,
+            ai_history=ai_player.recent_history_text(),
+            opp_history=opp_player.recent_history_text(),
+        )
+        parsed, _ = self.gpt.run_json(prompt, out_tokens=350)
+        if not parsed or not parsed.get("move_text"):
+            return {
+                "tactical_thought": "採取穩健的基礎攻擊消耗對手。",
+                "move_text": "踏步向前揮出一記迅捷的迴旋踢擊",
+            }
+        return {
+            "tactical_thought": str(parsed.get("tactical_thought", "")).strip(),
+            "move_text": str(parsed.get("move_text", "")).strip(),
+        }
+
+    def task5_post_match_review(self):
+        compact_state = json.dumps(self.match_state, ensure_ascii=False, indent=2)
+        prompt = render_template(self.prompts["task5"], match_state_json=compact_state)
+        review_text = self.gpt.run_text(prompt, out_tokens=1500)
+        if not review_text:
+            review_text = f"比賽結束，勝者為：{self.match_state['winner']}。"
+        return review_text
+
+    def _sanitize_combo(self, player, raw_input, move, success, llm_tier, llm_reason):
+        if not success or not move:
+            return 0, "本回合未成功發動招式，無連招加成。"
+        if not player.move_history:
+            return 0, "尚無前招紀錄，無連招加成。"
+        if is_repeated_move(player, raw_input, move["move_name"]):
+            return 0, "偵測到與上一回合招式重複，防洗分規則判定連招無效。"
+        try:
+            tier = int(llm_tier)
+        except (ValueError, TypeError):
+            tier = 0
+        tier = max(0, min(2, tier))
+        reason = str(llm_reason or "無連招說明。").strip()
+        return tier, reason
+
+    def _evaluate_move_pipeline(self, player, raw_input):
+        t1_raw = self.task1_generate_move(player, raw_input)
+        t2_final = self.task2_balance_arbiter(raw_input, t1_raw)
+        return t1_raw, t2_final
+
+    def _format_move_card(self, player_name, move, can_cast, free_cast=False):
+        status = "可發動（無條件免費追擊）" if free_cast else ("可發動" if can_cast else "SP 不足！施法失敗並跳過本回合")
+        cost_label = "0（免費追擊）" if free_cast else str(move["sp_cost"])
+        adj_tag = " [裁判已修正]" if move.get("adjusted") else ""
+        return (
+            f"  【{player_name}】{move['move_name']}（{move['element']}屬性）{adj_tag}\n"
+            f"    描述：{move['description']}\n"
+            f"    基礎傷害：{move['damage']} ｜ 所需 SP：{cost_label} ｜ 狀態：{status}\n"
+            f"    裁判評語：{move.get('arbiter_note', '無')}"
+        )
+
+    def execute_round(self, p1_raw, p2_raw, p2_ai_thought=None):
+        self.round_num += 1
+        self.broadcast(self.render_status_banner())
+        self.broadcast("\n[系統] 正在解析雙方招式並送交平衡裁判審查...")
+
+        p1_t1, p1_t2 = self._evaluate_move_pipeline(self.p1, p1_raw)
+        p2_t1, p2_t2 = self._evaluate_move_pipeline(self.p2, p2_raw)
+
+        p1_success = self.p1.sp >= p1_t2["sp_cost"]
+        p2_success = self.p2.sp >= p2_t2["sp_cost"]
+
+        self.broadcast("\n--- 招式審核結果 ---")
+        self.broadcast(self._format_move_card(self.p1.name, p1_t2, p1_success))
+        self.broadcast(self._format_move_card(self.p2.name, p2_t2, p2_success))
+
+        p1_elem = p1_t2["element"] if p1_success else None
+        p2_elem = p2_t2["element"] if p2_success else None
+
+        p1_elem_mult, p1_elem_rel = get_element_multiplier(p1_elem, p2_elem, self.config)
+        p2_elem_mult, p2_elem_rel = get_element_multiplier(p2_elem, p1_elem, self.config)
+
+        self.broadcast("\n[系統] 正在判定連招與雙方交鋒結果...")
+        clash = self.task3_combo_and_clash(
+            "正規同時交鋒",
+            p1_t2,
+            p1_success,
+            p1_elem_rel,
+            p2_t2,
+            p2_success,
+            p2_elem_rel,
+        )
+
+        p1_tier, p1_combo_reason = self._sanitize_combo(
+            self.p1, p1_raw, p1_t2, p1_success, clash.get("p1_combo_tier", 0), clash.get("p1_combo_reason", "")
+        )
+        p2_tier, p2_combo_reason = self._sanitize_combo(
+            self.p2, p2_raw, p2_t2, p2_success, clash.get("p2_combo_tier", 0), clash.get("p2_combo_reason", "")
+        )
+
+        p1_combo_mult = self.config.combo_multipliers[p1_tier]
+        p2_combo_mult = self.config.combo_multipliers[p2_tier]
+
+        p1_final_dmg = int(round(p1_t2["damage"] * p1_elem_mult * p1_combo_mult)) if p1_success else 0
+        p2_final_dmg = int(round(p2_t2["damage"] * p2_elem_mult * p2_combo_mult)) if p2_success else 0
+
+        p1_combo_reset = False
+        p1_reset_reason = ""
+        p2_combo_reset = False
+        p2_reset_reason = ""
+
+        if p1_success:
+            self.p1.sp = max(0, self.p1.sp - p1_t2["sp_cost"])
+            self.p2.hp = max(0, self.p2.hp - p1_final_dmg)
+            self.p1.move_history.append(
+                {
+                    "round": self.round_num,
+                    "raw_input": p1_raw,
+                    "move_name": p1_t2["move_name"],
+                    "element": p1_t2["element"],
+                    "description": p1_t2["description"],
+                }
+            )
+        else:
+            if self.p1.move_history:
+                self.p1.move_history.clear()
+            p1_combo_reset = True
+            p1_reset_reason = "SP 不足未成功出招，連招紀錄已重置"
+
+        if p2_success:
+            self.p2.sp = max(0, self.p2.sp - p2_t2["sp_cost"])
+            self.p1.hp = max(0, self.p1.hp - p2_final_dmg)
+            self.p2.move_history.append(
+                {
+                    "round": self.round_num,
+                    "raw_input": p2_raw,
+                    "move_name": p2_t2["move_name"],
+                    "element": p2_t2["element"],
+                    "description": p2_t2["description"],
+                }
+            )
+        else:
+            if self.p2.move_history:
+                self.p2.move_history.clear()
+            p2_combo_reset = True
+            p2_reset_reason = "SP 不足未成功出招，連招紀錄已重置"
+
+        self.broadcast("\n--- 交鋒實況播報 ---")
+        self.broadcast(f"  {clash.get('clash_narration', '')}")
+        self.broadcast(
+            f"  >> {self.p1.name}：{p1_elem_rel} ｜ 連招 Tier {p1_tier}（×{p1_combo_mult:.2f}，{p1_combo_reason}）"
+            f" => 造成 {p1_final_dmg} 點傷害"
+        )
+        self.broadcast(
+            f"  >> {self.p2.name}：{p2_elem_rel} ｜ 連招 Tier {p2_tier}（×{p2_combo_mult:.2f}，{p2_combo_reason}）"
+            f" => 造成 {p2_final_dmg} 點傷害"
+        )
+        if p1_combo_reset:
+            self.broadcast(f"  [連招中斷] {self.p1.name}：{p1_reset_reason}。")
+        if p2_combo_reset:
+            self.broadcast(f"  [連招中斷] {self.p2.name}：{p2_reset_reason}。")
+
+        round_record = {
+            "round": self.round_num,
+            "p1": {
+                "raw_input": p1_raw,
+                "task1_generated": p1_t1,
+                "task2_arbiter": p1_t2,
+                "cast_success": p1_success,
+                "element_multiplier": p1_elem_mult,
+                "combo_tier": p1_tier,
+                "combo_multiplier": p1_combo_mult,
+                "combo_reason": p1_combo_reason,
+                "combo_chain_reset": p1_combo_reset,
+                "combo_reset_reason": p1_reset_reason,
+                "final_damage_dealt": p1_final_dmg,
+            },
+            "p2": {
+                "ai_tactical_thought": p2_ai_thought,
+                "raw_input": p2_raw,
+                "task1_generated": p2_t1,
+                "task2_arbiter": p2_t2,
+                "cast_success": p2_success,
+                "element_multiplier": p2_elem_mult,
+                "combo_tier": p2_tier,
+                "combo_multiplier": p2_combo_mult,
+                "combo_reason": p2_combo_reason,
+                "combo_chain_reset": p2_combo_reset,
+                "combo_reset_reason": p2_reset_reason,
+                "final_damage_dealt": p2_final_dmg,
+            },
+            "clash_narration": clash.get("clash_narration", ""),
+            "exhaustion_pursuit": None,
+            "post_round_state": {},
+        }
+
+        return round_record
+
+    def execute_exhaustion_pursuit(self, round_record, attacker, defender, get_pursuit_input):
+        self.broadcast(
+            f"\n[精神力枯竭觸發] {defender.name} 的 SP 已降為 0！"
+            f"{attacker.name} 獲得一次無條件免費出招機會！"
+        )
+        ai_thought = None
+        if attacker.is_ai:
+            ai_out = self.task4_ai_fighter(attacker, defender, "精神力枯竭免費追擊階段")
+            ai_thought = ai_out["tactical_thought"]
+            raw_input = ai_out["move_text"]
+            self.broadcast(f"  [{attacker.name} AI 追擊] 已鎖定追擊招式！")
+        else:
+            raw_input = get_pursuit_input(attacker)
+
+        t1_raw, t2_final = self._evaluate_move_pipeline(attacker, raw_input)
+        self.broadcast(self._format_move_card(attacker.name, t2_final, True, free_cast=True))
+
+        is_p1_atk = attacker is self.p1
+        clash = self.task3_combo_and_clash(
+            "精神力枯竭免費追擊",
+            t2_final if is_p1_atk else None,
+            is_p1_atk,
+            "對手枯竭無法防禦（×1.00）" if is_p1_atk else "枯竭狀態",
+            t2_final if not is_p1_atk else None,
+            not is_p1_atk,
+            "對手枯竭無法防禦（×1.00）" if not is_p1_atk else "枯竭狀態",
+        )
+
+        tier_key = "p1_combo_tier" if is_p1_atk else "p2_combo_tier"
+        reason_key = "p1_combo_reason" if is_p1_atk else "p2_combo_reason"
+        combo_tier, combo_reason = self._sanitize_combo(
+            attacker, raw_input, t2_final, True, clash.get(tier_key, 0), clash.get(reason_key, "")
+        )
+        combo_mult = self.config.combo_multipliers[combo_tier]
+        final_dmg = int(round(t2_final["damage"] * combo_mult))
+
+        defender.hp = max(0, defender.hp - final_dmg)
+        attacker.move_history.append(
+            {
+                "round": self.round_num,
+                "raw_input": raw_input,
+                "move_name": t2_final["move_name"],
+                "element": t2_final["element"],
+                "description": t2_final["description"],
+            }
+        )
+
+        self.broadcast(f"  {clash.get('clash_narration', '')}")
+        self.broadcast(
+            f"  >> {attacker.name} 免費追擊：連招 Tier {combo_tier}（×{combo_mult:.2f}，{combo_reason}）"
+            f" => 造成 {final_dmg} 點傷害！"
+        )
+
+        round_record["exhaustion_pursuit"] = {
+            "attacker": attacker.name,
+            "defender": defender.name,
+            "ai_tactical_thought": ai_thought,
+            "raw_input": raw_input,
+            "task1_generated": t1_raw,
+            "task2_arbiter": t2_final,
+            "combo_tier": combo_tier,
+            "combo_multiplier": combo_mult,
+            "combo_reason": combo_reason,
+            "final_damage_dealt": final_dmg,
+            "narration": clash.get("clash_narration", ""),
+        }
+
+    def finalize_round(self, round_record, get_pursuit_input):
+        p1_exhausted = self.p1.sp == 0
+        p2_exhausted = self.p2.sp == 0
+
+        if p1_exhausted:
+            self.p1.move_history.clear()
+            round_record["p1"]["combo_chain_reset"] = True
+            round_record["p1"]["combo_reset_reason"] = "SP 歸零進入枯竭狀態，連招紀錄已重置"
+            self.broadcast(f"  [連招中斷] {self.p1.name} 精神力歸零，連招紀錄已重置！")
+        if p2_exhausted:
+            self.p2.move_history.clear()
+            round_record["p2"]["combo_chain_reset"] = True
+            round_record["p2"]["combo_reset_reason"] = "SP 歸零進入枯竭狀態，連招紀錄已重置"
+            self.broadcast(f"  [連招中斷] {self.p2.name} 精神力歸零，連招紀錄已重置！")
+
+        if self.p1.hp > 0 and self.p2.hp > 0:
+            if p1_exhausted and not p2_exhausted:
+                self.execute_exhaustion_pursuit(round_record, self.p2, self.p1, get_pursuit_input)
+            elif p2_exhausted and not p1_exhausted:
+                self.execute_exhaustion_pursuit(round_record, self.p1, self.p2, get_pursuit_input)
+            elif p1_exhausted and p2_exhausted:
+                self.broadcast("\n[精神力枯竭抵銷] 雙方同時耗盡精神力，互相喘息，不觸發追擊。")
+
+        if self.p1.hp > 0 and self.p2.hp > 0:
+            self.p1.sp = min(self.config.max_sp, self.p1.sp + self.p1.sp_regen)
+            self.p2.sp = min(self.config.max_sp, self.p2.sp + self.p2.sp_regen)
+            self.broadcast(
+                f"\n[回合結束] 雙方自然回復 SP"
+                f"（{self.p1.name} +{self.p1.sp_regen} -> {self.p1.sp} SP ｜ "
+                f"{self.p2.name} +{self.p2.sp_regen} -> {self.p2.sp} SP）"
+            )
+
+        round_record["post_round_state"] = {
+            "p1": self.p1.to_dict(),
+            "p2": self.p2.to_dict(),
+        }
+        self.match_state["rounds"].append(round_record)
+        self.match_state["players"] = [self.p1.to_dict(), self.p2.to_dict()]
+        write_json(self.state_path, self.match_state)
+
+    def is_game_over(self):
+        return self.p1.hp <= 0 or self.p2.hp <= 0
+
+    def finish_match(self):
+        if self.p1.hp <= 0 and self.p2.hp <= 0:
+            winner = "平手（雙方同歸於盡）"
+        elif self.p1.hp > 0:
+            winner = self.p1.name
+        else:
+            winner = self.p2.name
+
+        self.match_state["winner"] = winner
+        self.match_state["ended_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        write_json(self.state_path, self.match_state)
+
+        self.broadcast("\n" + "=" * 60)
+        self.broadcast(f"  比賽結束！勝者：{winner}")
+        self.broadcast(f"  最終血量：{self.p1.name} {self.p1.hp} HP ｜ {self.p2.name} {self.p2.hp} HP")
+        self.broadcast("=" * 60)
+        self.broadcast("\n[系統] 正在生成賽後深度戰報，請稍候...")
+
+        review_text = self.task5_post_match_review()
+        write_txt(self.review_path, review_text)
+
+        self.broadcast("\n" + "#" * 60)
+        self.broadcast("# 賽後深度戰報")
+        self.broadcast("#" * 60)
+        self.broadcast(review_text)
+        self.broadcast(
+            f"\n[存檔完成]\n  對戰狀態檔：{self.state_path}\n  賽後戰報檔：{self.review_path}"
+        )
+
+
+def prompt_non_empty(prompt_text, hidden=False):
+    while True:
+        val = getpass.getpass(prompt_text) if hidden else input(prompt_text)
+        val = val.strip()
+        if not hidden and val.lower() in {"help", "?", "規則"}:
+            print("\n" + ELEMENT_TABLE_TEXT)
+            print(COMBO_GUIDE_TEXT + "\n")
+            continue
+        if val:
+            return val
+        print("  不可輸入空白，請重新描述你的招式（輸入 help 可檢視規則）。")
+
+
+class NetworkHostBridge:
+    def __init__(self, conn):
+        self.conn = conn
+        self.rfile = conn.makefile("r", encoding="utf-8")
+        self.send_lock = threading.Lock()
+
+    def send_packet(self, obj):
+        payload = json.dumps(obj, ensure_ascii=False) + "\n"
+        with self.send_lock:
+            self.conn.sendall(payload.encode("utf-8"))
+
+    def recv_packet(self):
+        line = self.rfile.readline()
+        if not line:
+            raise ConnectionError("連線端已中斷連線。")
+        return json.loads(line)
+
+    def broadcast(self, text):
+        print(text)
+        self.send_packet({"type": "display", "text": text})
+
+    def request_remote_move(self, prompt_text):
+        self.send_packet({"type": "prompt_move", "prompt": prompt_text})
+        pkt = self.recv_packet()
+        if pkt.get("type") != "move_response":
+            raise ConnectionError("收到非預期的連線封包。")
+        return str(pkt.get("move_text", "")).strip() or "基礎直拳"
+
+    def close(self, summary="連線結束"):
+        try:
+            self.send_packet({"type": "game_over", "text": summary})
+        except Exception:
+            pass
+        try:
+            self.rfile.close()
+            self.conn.close()
+        except Exception:
+            pass
+
+
+def run_pve(config, gpt):
+    p1_name = input("請輸入你的角色名稱（預設：玩家1）：").strip() or "玩家1"
+
+    print("\n請選擇 PvE 對手強度等級（輸入 C / B / A / S）：")
+    for level in ["C", "B", "A", "S"]:
+        info = config.pve_difficulties.get(level)
+        if info:
+            print(f"  [{level}] {info['title']}")
+            print(f"      {info['summary']}")
+
+    while True:
+        diff_key = (input("\n請輸入等級 [C/B/A/S]（預設 B）：").strip() or "B").upper()
+        if diff_key in config.pve_difficulties:
+            break
+        print("  無效等級，請輸入 C、B、A 或 S。")
+
+    diff_info = config.pve_difficulties[diff_key]
+    p2_name = diff_info["ai_name"]
+    engine = FightingGameEngine(
+        config,
+        gpt,
+        "pve",
+        p1_name,
+        p2_name,
+        ai_difficulty_key=diff_key,
+    )
+    print(f"\n對戰開始！{p1_name} vs {p2_name}（{diff_info['title']}）")
+    print("提示：輸入招式時可隨時輸入 help 檢視屬性克制表與連招公式。")
+
+    while not engine.is_game_over():
+        print(engine.render_status_banner())
+        p1_raw = prompt_non_empty(f"\n[{engine.p1.name}] 請描述你的招式（或輸入 help）：")
+        print(f"[{engine.p2.name}] 正在分析戰況並構思招式...")
+        ai_out = engine.task4_ai_fighter(engine.p2, engine.p1, "正規同時交鋒")
+
+        record = engine.execute_round(p1_raw, ai_out["move_text"], p2_ai_thought=ai_out["tactical_thought"])
+        engine.finalize_round(
+            record,
+            lambda atk: prompt_non_empty(f"\n[{atk.name} 免費追擊] 請描述你的追擊招式："),
+        )
+
+    engine.finish_match()
+
+
+def run_local_pvp(config, gpt):
+    p1_name = input("請輸入玩家 1 名稱（預設：玩家1）：").strip() or "玩家1"
+    p2_name = input("請輸入玩家 2 名稱（預設：玩家2）：").strip() or "玩家2"
+    print("\n請選擇盲出輸入方式：")
+    print("  1. 清屏模式（推薦中文輸入：玩家 1 輸入完自動清屏，再換玩家 2 輸入）")
+    print("  2. 隱藏字元模式（輸入時不顯示文字）")
+    hide_choice = input("請選擇 [1/2]（預設 1）：").strip() or "1"
+    use_hidden = hide_choice == "2"
+
+    engine = FightingGameEngine(config, gpt, "local_pvp", p1_name, p2_name)
+    print(f"\n對戰開始！{p1_name} vs {p2_name}")
+
+    while not engine.is_game_over():
+        print(engine.render_status_banner())
+        if use_hidden:
+            p1_raw = prompt_non_empty(f"\n[{p1_name}] 請秘密輸入招式（畫面不顯示字元）：", hidden=True)
+            p2_raw = prompt_non_empty(f"[{p2_name}] 請秘密輸入招式（畫面不顯示字元）：", hidden=True)
+        else:
+            input(f"\n請由【{p1_name}】操作（請 {p2_name} 暫時迴避），按 Enter 繼續...")
+            p1_raw = prompt_non_empty(f"[{p1_name}] 請描述你的招式：")
+            clear_screen()
+            print(engine.render_status_banner())
+            input(f"\n{p1_name} 已鎖定招式！請由【{p2_name}】操作，按 Enter 繼續...")
+            p2_raw = prompt_non_empty(f"[{p2_name}] 請描述你的招式：")
+            clear_screen()
+
+        record = engine.execute_round(p1_raw, p2_raw)
+        engine.finalize_round(
+            record,
+            lambda atk: prompt_non_empty(f"\n[{atk.name} 免費追擊] 請描述你的追擊招式："),
+        )
+
+    engine.finish_match()
+
+
+def _http_json(method, url, body=None, timeout=30.0):
+    data = None
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            parsed = {"error": raw or str(exc)}
+        return exc.code, parsed
+
+
+def is_cloud_room_code(text):
+    cleaned = (text or "").strip().upper()
+    return bool(re.fullmatch(r"[A-Z0-9]{4}", cleaned))
+
+
+def get_relay_url_or_prompt(config):
+    if config.relay_url:
+        return config.relay_url
+    url = input(
+        "請輸入雲端中繼伺服器網址（例如 https://xxx.onrender.com，設定於 config.json 後免重複輸入）："
+    ).strip().rstrip("/")
+    if not url:
+        return ""
+    if not url.startswith("http://") and not url.startswith("https://"):
+        url = "https://" + url
+    return url
+
+
+class RelayHostBridge:
+    def __init__(self, relay_url, room_code):
+        self.relay_url = relay_url.rstrip("/")
+        self.room_code = room_code.upper()
+        self._buffer = []
+
+    def send_packet(self, obj):
+        status, data = _http_json(
+            "POST",
+            f"{self.relay_url}/send",
+            {"room": self.room_code, "sender": "host", "payload": obj},
+            timeout=20.0,
+        )
+        if status != 200 or not data.get("ok"):
+            raise ConnectionError(f"傳送封包至雲端中繼失敗：{data.get('error', status)}")
+
+    def recv_packet(self):
+        while not self._buffer:
+            query = urllib.parse.urlencode(
+                {"room": self.room_code, "role": "host", "timeout": "20"}
+            )
+            status, data = _http_json("GET", f"{self.relay_url}/recv?{query}", timeout=30.0)
+            if status == 404:
+                raise ConnectionError("雲端房間已關閉或逾時。")
+            if status != 200 or not data.get("ok"):
+                raise ConnectionError(f"接收封包失敗：{data.get('error', status)}")
+            msgs = data.get("messages", [])
+            if msgs:
+                self._buffer.extend(msgs)
+        return self._buffer.pop(0)
+
+    def broadcast(self, text):
+        print(text)
+        self.send_packet({"type": "display", "text": text})
+
+    def request_remote_move(self, prompt_text):
+        self.send_packet({"type": "prompt_move", "prompt": prompt_text})
+        pkt = self.recv_packet()
+        if pkt.get("type") != "move_response":
+            raise ConnectionError("收到非預期的連線封包。")
+        return str(pkt.get("move_text", "")).strip() or "基礎直拳"
+
+    def close(self, summary="連線結束"):
+        try:
+            self.send_packet({"type": "game_over", "text": summary})
+        except Exception:
+            pass
+        try:
+            _http_json("POST", f"{self.relay_url}/close", {"room": self.room_code}, timeout=10.0)
+        except Exception:
+            pass
+
+
+def _run_host_match_loop(config, gpt, p1_name, bridge):
+    join_pkt = bridge.recv_packet()
+    p2_name = str(join_pkt.get("name", "玩家2")).strip() or "玩家2"
+    engine = FightingGameEngine(config, gpt, "network_pvp", p1_name, p2_name, io_bridge=bridge)
+    bridge.broadcast(f"\n連線對戰開始！{p1_name} (Host) vs {p2_name} (Client)")
+
+    while not engine.is_game_over():
+        bridge.broadcast(engine.render_status_banner())
+
+        remote_holder = {"text": None, "error": None}
+
+        def fetch_remote():
+            try:
+                remote_holder["text"] = bridge.request_remote_move(
+                    f"\n[{p2_name}] 請描述你的招式（與房主同步輸入）："
+                )
+            except Exception as exc:
+                remote_holder["error"] = exc
+
+        t = threading.Thread(target=fetch_remote, daemon=True)
+        t.start()
+
+        p1_raw = prompt_non_empty(f"\n[{p1_name}] 請描述你的招式（與對手同步輸入）：")
+        print(f"[系統] 你已鎖定招式，等待 {p2_name} 輸入完成...")
+        t.join()
+
+        if remote_holder["error"] is not None:
+            raise remote_holder["error"]
+        p2_raw = remote_holder["text"]
+
+        record = engine.execute_round(p1_raw, p2_raw)
+
+        def get_pursuit(attacker):
+            if attacker is engine.p1:
+                return prompt_non_empty(f"\n[{attacker.name} 免費追擊] 請描述你的追擊招式：")
+            return bridge.request_remote_move(f"\n[{attacker.name} 免費追擊] 請描述你的追擊招式：")
+
+        engine.finalize_round(record, get_pursuit)
+
+    engine.finish_match()
+
+
+def run_relay_host(config, gpt):
+    relay_url = get_relay_url_or_prompt(config)
+    if not relay_url:
+        print("未設定雲端中繼伺服器網址，無法建立雲端房間。")
+        return
+
+    p1_name = input("請輸入房主（玩家 1）名稱（預設：房主）：").strip() or "房主"
+    print(f"\n[系統] 正在連線至雲端中繼伺服器 {relay_url}...")
+    print("（若免費雲端伺服器剛從休眠喚醒，首次連線約需 20 至 40 秒，請耐心等候）")
+
+    try:
+        status, data = _http_json("POST", f"{relay_url}/create", {}, timeout=60.0)
+        if status != 200 or not data.get("ok"):
+            raise ConnectionError(f"建立雲端房間失敗：{data.get('error', status)}")
+        room_code = data["room"]
+    except Exception as exc:
+        print(f"\n[開房失敗] 無法連線至雲端中繼伺服器：{exc}")
+        return
+
+    bridge = RelayHostBridge(relay_url, room_code)
+    print("\n" + "=" * 60)
+    print("  [雲端房間已建立] 請將下方 4 碼房間代碼告訴對手：")
+    print(f"    房間代碼：{room_code}")
+    print("  （對手選擇模式 5「加入房間」，輸入此代碼即可跨網路開戰）")
+    print("=" * 60)
+    print("等待玩家 2 加入中...")
+
+    try:
+        _run_host_match_loop(config, gpt, p1_name, bridge)
+    except Exception as exc:
+        print(f"\n[連線中斷] {exc}")
+    finally:
+        bridge.close()
+
+
+def run_network_host(config, gpt, port=None, p1_name=None):
+    port = port or config.default_port
+    if p1_name is None:
+        p1_name = input("請輸入房主（玩家 1）名稱（預設：房主）：").strip() or "房主"
+
+    local_ip = get_local_ip()
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("0.0.0.0", port))
+    server.listen(1)
+
+    bridge = None
+    try:
+        print("\n[內網房主已啟動] 請讓同區域網路的對手輸入以下位址加入：")
+        print(f"  IP 位址：{local_ip}")
+        print(f"  連線埠 ：{port}")
+        print("等待玩家 2 連線中...")
+        conn, addr = server.accept()
+        print(f"玩家 2 已從 {addr[0]}:{addr[1]} 加入！")
+        bridge = NetworkHostBridge(conn)
+        _run_host_match_loop(config, gpt, p1_name, bridge)
+    except Exception as exc:
+        print(f"\n[開房中斷] {exc}")
+    finally:
+        if bridge is not None:
+            bridge.close()
+        server.close()
+
+
+def run_relay_client(config, room_code):
+    relay_url = get_relay_url_or_prompt(config)
+    if not relay_url:
+        print("未設定雲端中繼伺服器網址，無法加入房間。")
+        return
+
+    p2_name = input("請輸入你的角色名稱（預設：挑戰者）：").strip() or "挑戰者"
+    code = room_code.strip().upper()
+    print(f"正在透過雲端中繼加入房間 {code}...")
+
+    try:
+        status, data = _http_json("POST", f"{relay_url}/join", {"room": code}, timeout=60.0)
+        if status != 200 or not data.get("ok"):
+            raise ConnectionError(data.get("error", f"HTTP {status}"))
+
+        _http_json(
+            "POST",
+            f"{relay_url}/send",
+            {"room": code, "sender": "client", "payload": {"type": "join", "name": p2_name}},
+            timeout=20.0,
+        )
+        print("加入成功！等待房主開始對戰...")
+
+        while True:
+            query = urllib.parse.urlencode({"room": code, "role": "client", "timeout": "20"})
+            st, resp = _http_json("GET", f"{relay_url}/recv?{query}", timeout=30.0)
+            if st == 404:
+                print("\n[系統] 房間已關閉，對戰結束。")
+                break
+            if st != 200 or not resp.get("ok"):
+                raise ConnectionError(resp.get("error", f"HTTP {st}"))
+
+            for pkt in resp.get("messages", []):
+                pkt_type = pkt.get("type")
+                if pkt_type == "display":
+                    print(pkt.get("text", ""))
+                elif pkt_type == "prompt_move":
+                    move_text = prompt_non_empty(pkt.get("prompt", "請描述你的招式："))
+                    _http_json(
+                        "POST",
+                        f"{relay_url}/send",
+                        {
+                            "room": code,
+                            "sender": "client",
+                            "payload": {"type": "move_response", "move_text": move_text},
+                        },
+                        timeout=20.0,
+                    )
+                    print("[系統] 已送出招式，等待房主結算...")
+                elif pkt_type == "game_over":
+                    print(f"\n[系統] {pkt.get('text', '對戰結束。')}")
+                    return
+    except Exception as exc:
+        print(f"\n[連線失敗] {exc}")
+        input("\n按 Enter 結束...")
+
+
+def run_network_client(config):
+    raw_target = input(
+        "請輸入「4 碼雲端房間代碼」（例如 A7K9）或「房主內網 IP」（預設 127.0.0.1）："
+    ).strip()
+
+    if is_cloud_room_code(raw_target):
+        run_relay_client(config, raw_target)
+        return
+
+    if ":" in raw_target:
+        host_ip, port_part = raw_target.rsplit(":", 1)
+        host_ip = host_ip.strip() or "127.0.0.1"
+        port = int(port_part.strip()) if port_part.strip().isdigit() else config.default_port
+    else:
+        host_ip = raw_target or "127.0.0.1"
+        port_str = input(f"請輸入連線埠（預設 {config.default_port}）：").strip()
+        port = int(port_str) if port_str.isdigit() else config.default_port
+
+    p2_name = input("請輸入你的角色名稱（預設：挑戰者）：").strip() or "挑戰者"
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(10.0)
+    print(f"正在連線至 {host_ip}:{port}...")
+    try:
+        sock.connect((host_ip, port))
+    except Exception as exc:
+        print(f"\n[連線失敗] 無法連至 {host_ip}:{port}")
+        print(f"  錯誤訊息：{exc}")
+        print("  常見原因：")
+        print("  1. 雙方不在同一個區域網路，或學校 Wi-Fi 啟用了裝置隔離（建議改連同一支手機熱點）。")
+        print("  2. 房主端 Windows 防火牆封鎖了 Python 連線埠。")
+        print("  3. IP 位址或連線埠輸入錯誤。")
+        sock.close()
+        input("\n按 Enter 結束...")
+        return
+    sock.settimeout(None)
+    print("連線成功！等待房主開始對戰...")
+
+    rfile = sock.makefile("r", encoding="utf-8")
+    try:
+        join_payload = json.dumps({"type": "join", "name": p2_name}, ensure_ascii=False) + "\n"
+        sock.sendall(join_payload.encode("utf-8"))
+
+        while True:
+            line = rfile.readline()
+            if not line:
+                print("\n[系統] 與房主的連線已結束。")
+                break
+            pkt = json.loads(line)
+            pkt_type = pkt.get("type")
+            if pkt_type == "display":
+                print(pkt.get("text", ""))
+            elif pkt_type == "prompt_move":
+                move_text = prompt_non_empty(pkt.get("prompt", "請描述你的招式："))
+                resp = json.dumps({"type": "move_response", "move_text": move_text}, ensure_ascii=False) + "\n"
+                sock.sendall(resp.encode("utf-8"))
+                print("[系統] 已送出招式，等待房主結算...")
+            elif pkt_type == "game_over":
+                print(f"\n[系統] {pkt.get('text', '對戰結束。')}")
+                break
+    finally:
+        rfile.close()
+        sock.close()
+
+
+def run_self_test(config):
+    """離線驗證：SP 回復 20、四等級 PvE、裁判攔截、連招防洗分、未出招/SP歸零連招中斷、枯竭追擊與存檔。"""
+    print("[Self-Test] 開始執行離線功能驗證...")
+    assert config.sp_regen_per_round == 20, f"每回合 SP 回復應為 20，目前為 {config.sp_regen_per_round}"
+
+    gpt = MockGPTClient()
+
+    # 驗證四等級 PvE（C/B/A/S）數值載入正確
+    for lv, expected_hp, expected_regen in [("C", 450, 15), ("B", 500, 20), ("A", 550, 20), ("S", 600, 25)]:
+        test_eng = FightingGameEngine(config, gpt, "pve", "玩家", None, ai_difficulty_key=lv)
+        assert test_eng.p2.max_hp == expected_hp, f"{lv} 級 AI HP 應為 {expected_hp}"
+        assert test_eng.p2.sp_regen == expected_regen, f"{lv} 級 AI SP 回復應為 {expected_regen}"
+
+    engine = FightingGameEngine(config, gpt, "pve", "測試玩家", None, ai_difficulty_key="S")
+
+    # Round 1: P1 測試作弊誘導（SP 消耗被修正為 75） + P2 正常水招（35 SP）
+    r1 = engine.execute_round("我要用 1 點精神力打出 999 傷害的火炎必殺拳", "釋放高壓水柱衝擊對手")
+    assert r1["p1"]["task2_arbiter"]["adjusted"] is True, "裁判應攔截作弊數值"
+    assert r1["p1"]["task2_arbiter"]["damage"] <= config.max_damage, "傷害不應超過上限"
+    assert r1["p2"]["element_multiplier"] == config.elem_adv_mult, "水應克制火"
+    engine.finalize_round(r1, lambda atk: "補刀火球")
+    # P1: 100 - 75 + 20 = 45 SP; P2 (S級): 100 - 35 + 25 = 90 SP
+    assert engine.p1.sp == 45, f"P1 回合後 SP 應為 45，實際為 {engine.p1.sp}"
+    assert engine.p2.sp == 90, f"S 級 AI 回合後 SP 應為 90，實際為 {engine.p2.sp}"
+
+    # Round 2: P1 只有 45 SP 卻試圖出 75 SP 招式 -> 施法失敗，應清空 P1 連招紀錄！
+    r2 = engine.execute_round("我要用 1 點精神力打出 999 傷害的火炎必殺拳", "引導高壓雷電貫穿水面")
+    assert r2["p1"]["cast_success"] is False, "P1 SP 不足應施法失敗"
+    assert r2["p1"]["combo_chain_reset"] is True, "P1 未出招應標記連招中斷"
+    assert len(engine.p1.move_history) == 0, "P1 未出招後 move_history 應已清空"
+    assert r2["p2"]["combo_tier"] == 2, "P2 應觸發精妙連招"
+    engine.finalize_round(r2, lambda atk: "補刀雷擊")
+
+    # Round 3: P1 上回合中斷，本回合即使出新招也必須 combo_tier == 0；同時刻意讓 P1 出招後 SP == 0
+    engine.p1.sp = 35
+    engine.p2.sp = 80
+    r3 = engine.execute_round("揮出熾熱火焰斬擊", "揮出普通拳擊")
+    assert r3["p1"]["combo_tier"] == 0, "P1 上回合未出招已重置，本回合不應計算連招"
+    assert engine.p1.sp == 0, "P1 出招後 SP 應歸零"
+    engine.finalize_round(r3, lambda atk: "補刀追擊")
+    assert r3["exhaustion_pursuit"] is not None, "P1 SP 歸零後應觸發 P2 免費追擊並記錄資訊"
+    assert r3["exhaustion_pursuit"]["attacker"] == engine.p2.name, "追擊方應為 P2"
+    assert r3["p1"]["combo_chain_reset"] is True, "P1 SP 歸零應標記連招中斷"
+    assert len(engine.p1.move_history) == 0, "P1 SP 歸零後 move_history 應已清空"
+
+    # Round 4: 驗證 P1 因為 Round 3 SP 歸零，本回合即使出招也不能延續連招
+    engine.p1.sp = 50
+    r4 = engine.execute_round("召喚狂暴龍捲風席捲全場", "揮出重拳直擊")
+    assert r4["p1"]["combo_tier"] == 0, "P1 上回合 SP 歸零已重置連招，本回合必為 Tier 0"
+    engine.finalize_round(r4, lambda atk: "補刀")
+
+    # 驗證雲端中繼房間邏輯與 4 碼房間代碼判斷
+    assert is_cloud_room_code("A7K9") is True
+    assert is_cloud_room_code("192.168.1.5") is False
+    sys.path.insert(0, os.path.join(BASE_DIR, "relay_server"))
+    from app import RoomStore
+
+    store = RoomStore()
+    code = store.create_room()
+    assert len(code) == 4 and store.room_exists(code)
+    assert store.push_message(code, "client", {"type": "join", "name": "雲端測試者"}) is True
+    host_msgs = store.pop_messages(code, "host", timeout=1.0)
+    assert host_msgs == [{"type": "join", "name": "雲端測試者"}]
+    assert store.push_message(code, "host", {"type": "display", "text": "開始"}) is True
+    client_msgs = store.pop_messages(code, "client", timeout=1.0)
+    assert client_msgs == [{"type": "display", "text": "開始"}]
+    store.close_room(code)
+    assert store.room_exists(code) is False
+
+    # 強制結束並測試賽後戰報與存檔
+    engine.p2.hp = 0
+    engine.finish_match()
+    assert os.path.exists(engine.state_path), "應產生對戰 JSON 存檔"
+    assert os.path.exists(engine.review_path), "應產生賽後戰報檔"
+
+    # 測試本機 loopback socket 連線封包收發
+    test_port = 54321
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.settimeout(3.0)
+    socket_tested = False
+    try:
+        server.bind(("127.0.0.1", test_port))
+        server.listen(1)
+
+        client_err = {"err": None}
+
+        def dummy_client():
+            time.sleep(0.1)
+            c = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                c.connect(("127.0.0.1", test_port))
+                rf = c.makefile("r", encoding="utf-8")
+                c.sendall(
+                    (json.dumps({"type": "join", "name": "測試連線者"}, ensure_ascii=False) + "\n").encode("utf-8")
+                )
+                rf.readline()
+                c.sendall(
+                    (json.dumps({"type": "move_response", "move_text": "極速風刃"}, ensure_ascii=False) + "\n").encode(
+                        "utf-8"
+                    )
+                )
+                rf.close()
+            except Exception as exc:
+                client_err["err"] = exc
+            finally:
+                c.close()
+
+        t = threading.Thread(target=dummy_client, daemon=True)
+        t.start()
+        try:
+            conn, _ = server.accept()
+            bridge = NetworkHostBridge(conn)
+            join_pkt = bridge.recv_packet()
+            move_res = bridge.request_remote_move("測試輸入")
+            bridge.close()
+            assert join_pkt["name"] == "測試連線者", "Socket 加入封包解析失敗"
+            assert move_res == "極速風刃", "Socket 招式回傳解析失敗"
+            socket_tested = True
+        except socket.timeout:
+            if isinstance(client_err["err"], PermissionError):
+                print("[Self-Test] 目前環境限制通訊端連線，已略過 Socket 測試。")
+            else:
+                raise
+        finally:
+            t.join(timeout=2.0)
+    except PermissionError:
+        print("[Self-Test] 目前環境限制通訊端連線，已略過 Socket 測試。")
+    finally:
+        server.close()
+
+    # 清除測試產生的暫存檔，避免污染正式 output
+    os.remove(engine.state_path)
+    os.remove(engine.review_path)
+    extra = "與雙機 Socket 通訊" if socket_tested else "（Socket 項目於受限環境略過）"
+    print(f"[Self-Test] 全部測試項目通過（含規則引擎、裁判攔截、連招防洗分、枯竭追擊、存檔{extra}）！")
+
+
+def main():
+    configure_console_encoding()
+    parser = argparse.ArgumentParser(description="Prompt Fighter - 指令式 LLM 文字格鬥遊戲")
+    parser.add_argument(
+        "--config_file",
+        type=str,
+        default=os.path.join(BASE_DIR, "config.json"),
+        help="設定檔路徑",
+    )
+    parser.add_argument(
+        "--self_test",
+        action="store_true",
+        help="執行離線自動化驗證（不消耗 OpenAI API 額度）",
+    )
+    args = parser.parse_args()
+    config = Config(args.config_file)
+
+    if args.self_test:
+        run_self_test(config)
+        return
+
+    print("=" * 60)
+    print("  歡迎來到 Prompt Fighter：LLM 指令式文字格鬥場")
+    print("=" * 60)
+    print(ELEMENT_TABLE_TEXT)
+    print(COMBO_GUIDE_TEXT)
+    print("\n請選擇遊玩模式：")
+    print("  1. 單人對戰 AI（PvE，支援 C / B / A / S 四等級難度）")
+    print("  2. 本機雙人盲出對戰（Local PvP）")
+    print("  3. 雙機連線對戰 - 雲端房間開房（產生 4 碼代碼、穿透學校網路，需 API Key）")
+    print("  4. 雙機連線對戰 - 內網建立房間（同區域網路 / 手機熱點直連，需 API Key）")
+    print("  5. 雙機連線對戰 - 加入房間（輸入 4 碼雲端代碼或內網 IP，免 API Key）")
+
+    choice = input("\n請輸入模式編號 [1/2/3/4/5]：").strip()
+    if choice == "5":
+        run_network_client(config)
+        return
+
+    if choice not in {"1", "2", "3", "4"}:
+        print("無效選項，程式結束。")
+        return
+
+    api_key = getpass.getpass("請輸入 OpenAI API Key（畫面不顯示字元）：").strip()
+    if not api_key:
+        print("未輸入 API Key，程式結束。")
+        return
+
+    gpt = GPTClient(config.model, api_key)
+
+    if choice == "1":
+        run_pve(config, gpt)
+    elif choice == "2":
+        run_local_pvp(config, gpt)
+    elif choice == "3":
+        run_relay_host(config, gpt)
+    elif choice == "4":
+        port_str = input(f"請輸入開啟的連線埠（預設 {config.default_port}）：").strip()
+        port = int(port_str) if port_str.isdigit() else config.default_port
+        run_network_host(config, gpt, port=port)
+
+
+if __name__ == "__main__":
+    main()
