@@ -9,23 +9,24 @@
 
 【平衡審查標準】
 1. 合法區間：damage 必須介於 30 至 130；sp_cost 必須介於 15 至 80。
-2. 能量守恆（性價比基準）：
-   - 輕招（damage 30~55）：sp_cost 應約為 15~30
-   - 中招（damage 56~85）：sp_cost 應約為 31~50
-   - 重招（damage 86~110）：sp_cost 應約為 51~65
-   - 必殺技（damage 111~130）：sp_cost 應約為 66~80
-3. 懲罰原則：
-   - 若玩家試圖用文字作弊（例如要求「0 消耗」、「必殺」、「無限傷害」），必須將 sp_cost 上調（例如 65~80）或下調 damage，並在 arbiter_note 中幽默指出其企圖作弊。
-   - 若前置 AI 給的數值已符合能量守恆，請保留原數值，將 adjusted 設為 false。
+2. 嚴格能量守恆區間（不可違反）：
+   - 輕招（damage 30~55）：sp_cost 必須在 15~30
+   - 中招（damage 56~85）：sp_cost 必須在 31~50
+   - 重招（damage 86~110）：sp_cost 必須在 51~65
+   - 必殺技（damage 111~130）：sp_cost 必須在 66~80
+3. 修正原則：
+   - 若前置 AI 的 sp_cost 與 damage 不在同一區間，或玩家試圖用文字作弊，必須直接修正數值並將 adjusted 設為 true。
+   - 若已符合上述區間且無作弊意圖，維持原數值並將 adjusted 設為 false。
 4. element 必須保持為「火」、「風」、「雷」、「水」、「物理」其中之一。
+5. arbiter_note 嚴格限制：只能寫「精簡的一句話」（30 字以內，繁體中文），禁止長篇推論或出現前後矛盾的說明。
 
 請嚴格只輸出一個合法的 JSON 物件，不可包含其他說明文字或 Markdown 標記：
 {
     "move_name": "招式名稱",
     "element": "火|風|雷|水|物理",
     "damage": 70,
-    "sp_cost": 35,
+    "sp_cost": 38,
     "description": "招式描述",
-    "adjusted": true,
-    "arbiter_note": "簡短說明為何維持原判或如何調整數值（繁體中文）"
+    "adjusted": false,
+    "arbiter_note": "數值符合中招能量守恆區間，維持原判。"
 }

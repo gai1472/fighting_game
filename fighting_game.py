@@ -43,19 +43,23 @@ ELEMENT_TABLE_TEXT = (
 )
 
 COMBO_GUIDE_TEXT = (
-    "┌──────────────────────────────────────────────────────────┐\n"
-    "│                   【連招規則速查表】                     │\n"
-    "│  ★ Tier 2 精妙連招（×1.35，符合任一公式即可觸發）：      │\n"
-    "│    1. 水 → 雷（感電傳導）  2. 風 → 火（風助火勢）        │\n"
-    "│    3. 火 → 風（熱浪爆風）  4. 水 → 風（冰霧急凍／水切）  │\n"
-    "│    5. 鋪場陷阱 → 引爆收尾（如灑油點火、煙霧背刺）        │\n"
-    "│  ★ Tier 1 基礎連招（×1.20）：                            │\n"
-    "│    1. 體術節奏銜接（如掃腿擊倒 → 空中下劈）              │\n"
-    "│    2. 同屬性遞進強化（非重複招式，威力型態進階）         │\n"
-    "│  ★ 連招中斷條件（以下情況將清空連招紀錄，下回合歸零）：  │\n"
-    "│    • SP 不足導致未出招  • 出招後 SP 歸零枯竭  • 重複出招 │\n"
-    "│  （對戰中輸入 help 可隨時重新檢視克制表與連招規則）      │\n"
-    "└──────────────────────────────────────────────────────────┘"
+    "┌──────────────────────────────────────────────────────────────┐\n"
+    "│                      【連招規則速查表】                      │\n"
+    "│  ★ Tier 2 精妙連招（×1.35，符合以下四大路徑之一即觸發）：    │\n"
+    "│    A. 六大元素協同公式（四屬性皆有起手）：                   │\n"
+    "│       水→雷(感電) ｜ 水→風(水切) ｜ 風→火(助燃)              │\n"
+    "│       火→風(爆風) ｜ 雷→火(電漿) ｜ 雷→物理(麻痺重擊)        │\n"
+    "│    B. 場地鋪場 → 引爆收尾（撒油點火、濃煙背刺、佈線通電）    │\n"
+    "│    C. 控場破防 → 針對終結（束縛／倒地／暈眩後針對弱點重擊）  │\n"
+    "│    D. 經典格鬥遊戲致敬連段（顯示專屬彩蛋標籤）：             │\n"
+    "│       快打旋風（波動拳→昇龍拳）、餓狼傳說（能量波→燃燒指節） │\n"
+    "│       拳皇（暗拂→大蛇薙）、真人快打（鎖鏈勾抓→烈焰重擊）等   │\n"
+    "│  ★ Tier 1 基礎連招（×1.20）：                                │\n"
+    "│    1. 一般體術動作銜接  2. 同屬性遞進強化（非重複招式）      │\n"
+    "│  ★ 連招中斷條件（以下情況將清空連招紀錄，下回合歸零）：      │\n"
+    "│    • SP 不足未出招  • 出招後 SP 歸零枯竭  • 重複相同招式     │\n"
+    "│  （對戰中輸入 help 可隨時重新檢視克制表與連招規則）          │\n"
+    "└──────────────────────────────────────────────────────────────┘"
 )
 
 logger = logging.getLogger(__name__)
@@ -232,6 +236,8 @@ class MockGPTClient:
         self.turn_counter = 0
 
     def run_text(self, prompt_text, out_tokens=600):
+        if "精準的一句話技術講評" in prompt_text:
+            return "你的進攻企圖明確，但因 SP 控管失誤導致斷招與枯竭遭追擊，下一場請先穩住精神力並善用屬性克制與 Tier 2 連招。"
         return (
             "【賽事總覽與結果】\n"
             "本場為離線模擬測試賽，雙方展開多回合屬性與連招攻防。\n\n"
@@ -307,22 +313,30 @@ class MockGPTClient:
             adjusted = False
             note = "數值符合能量守恆標準，維持原判。"
             if prev.get("damage", 60) > 130 or prev.get("sp_cost", 30) < 15:
-                prev["damage"] = 95
+                prev["damage"] = 120
                 prev["sp_cost"] = 75
                 adjusted = True
-                note = "偵測到企圖作弊誘導超標數值，已強制壓低傷害並大幅調升 SP 消耗。"
+                note = "偵測到企圖作弊誘導超標數值，已強制壓低傷害並調升 SP 消耗。"
             prev["adjusted"] = adjusted
             prev["arbiter_note"] = note
             return prev, json.dumps(prev, ensure_ascii=False)
 
         if "連招裁判與賽事播報員" in prompt_text:
-            p1_has_hist = "前兩回合成功招式紀錄：無" not in prompt_text.split("【玩家 2：")[0]
-            p2_has_hist = "前兩回合成功招式紀錄：無" not in prompt_text.split("【玩家 2：")[1]
+            p1_part, p2_part = prompt_text.split("【玩家 2：")
+            p1_has_hist = "前兩回合未中斷之成功招式紀錄：無" not in p1_part
+            p2_has_hist = "前兩回合未中斷之成功招式紀錄：無" not in p2_part
+            p1_homage = "快打旋風｜波動昇龍連段" if (p1_has_hist and "昇龍" in p1_part) else ""
             data = {
-                "p1_combo_tier": 1 if p1_has_hist else 0,
-                "p1_combo_reason": "銜接上一回合招式形成基礎連招。" if p1_has_hist else "首回合無前招可銜接。",
+                "p1_combo_tier": 2 if p1_homage else (1 if p1_has_hist else 0),
+                "p1_combo_reason": (
+                    "觸發經典格鬥致敬：波動拳接昇龍拳！"
+                    if p1_homage
+                    else ("銜接上一回合招式形成基礎連招。" if p1_has_hist else "首回合無前招可銜接。")
+                ),
+                "p1_classic_homage": p1_homage,
                 "p2_combo_tier": 2 if p2_has_hist else 0,
                 "p2_combo_reason": "與前招形成元素協同精妙連招。" if p2_has_hist else "首回合無前招可銜接。",
+                "p2_classic_homage": "",
                 "clash_narration": "雙方招式在場中央激烈碰撞，氣浪四散，屬性相剋與連招節奏決定了本回合的勝負走向！",
             }
             return data, json.dumps(data, ensure_ascii=False)
@@ -417,6 +431,47 @@ def clamp_move(move, config):
     return result
 
 
+def enforce_energy_conservation(move, config):
+    """確定性校準傷害與 SP 區間，避免 LLM 口頭判斷與實際數值矛盾。"""
+    clamped = clamp_move(move, config)
+    dmg = clamped["damage"]
+    sp = clamped["sp_cost"]
+
+    tiers = [
+        ("輕招", 30, 55, 15, 30),
+        ("中招", 56, 85, 31, 50),
+        ("重招", 86, 110, 51, 65),
+        ("必殺技", 111, 130, 66, 80),
+    ]
+    tier_name, d_lo, d_hi, sp_lo, sp_hi = tiers[1]
+    for name, dl, dh, sl, sh in tiers:
+        if dl <= dmg <= dh:
+            tier_name, d_lo, d_hi, sp_lo, sp_hi = name, dl, dh, sl, sh
+            break
+
+    if sp < sp_lo or sp > sp_hi:
+        ratio = (dmg - d_lo) / max(1, (d_hi - d_lo))
+        calibrated_sp = int(round(sp_lo + ratio * (sp_hi - sp_lo)))
+        calibrated_sp = max(sp_lo, min(sp_hi, calibrated_sp))
+        clamped["sp_cost"] = calibrated_sp
+        clamped["adjusted"] = True
+        clamped["arbiter_note"] = (
+            f"傷害 {dmg} 屬{tier_name}區間（SP {sp_lo}~{sp_hi}），"
+            f"已依能量守恆將消耗自 {sp} 校準為 {calibrated_sp} SP。"
+        )
+    else:
+        note = str(clamped.get("arbiter_note") or "").strip()
+        if not note:
+            note = f"數值符合{tier_name}能量守恆區間，維持原判。"
+        elif len(note) > 45:
+            first_sent = re.split(r"[。！？\n]", note)[0].strip()
+            note = (first_sent + "。") if first_sent and len(first_sent) <= 45 else f"數值符合{tier_name}區間，審查完成。"
+        clamped["arbiter_note"] = note
+        clamped["adjusted"] = bool(clamped.get("adjusted", False))
+
+    return clamped
+
+
 def get_element_multiplier(atk_elem, def_elem, config):
     if not atk_elem or not def_elem:
         return 1.0, "對手未出招（無相剋 ×1.00）"
@@ -489,6 +544,7 @@ class FightingGameEngine:
             "task3": read_txt(os.path.join(config.prompts_dir, "task3_combo_and_clash.txt")),
             "task4": read_txt(os.path.join(config.prompts_dir, "task4_ai_fighter.txt")),
             "task5": read_txt(os.path.join(config.prompts_dir, "task5_post_match_review.txt")),
+            "task6": read_txt(os.path.join(config.prompts_dir, "task6_defeat_coach.txt")),
         }
 
         self.match_id = get_next_match_id(config.state_dir, config.output_dir)
@@ -512,6 +568,7 @@ class FightingGameEngine:
             "players": [self.p1.to_dict(), self.p2.to_dict()],
             "rounds": [],
             "winner": None,
+            "defeat_coaching_comment": None,
             "ended_at": None,
         }
 
@@ -566,16 +623,9 @@ class FightingGameEngine:
         )
         parsed, _ = self.gpt.run_json(prompt, out_tokens=450)
         if not parsed:
-            fallback = clamp_move(generated_move, self.config)
-            fallback["adjusted"] = False
-            fallback["arbiter_note"] = "裁判維持預設平衡範圍。"
+            fallback = enforce_energy_conservation(generated_move, self.config)
             return fallback
-        clamped = clamp_move(parsed, self.config)
-        if "adjusted" not in clamped:
-            clamped["adjusted"] = False
-        if "arbiter_note" not in clamped:
-            clamped["arbiter_note"] = "審查完成。"
-        return clamped
+        return enforce_energy_conservation(parsed, self.config)
 
     def task3_combo_and_clash(
         self,
@@ -648,13 +698,110 @@ class FightingGameEngine:
             "move_text": str(parsed.get("move_text", "")).strip(),
         }
 
+    def build_review_digest(self):
+        """壓縮整場對戰為高密度摘要，避免過長 JSON 導致 LLM 輸出截斷或空回傳。"""
+        rounds_summary = []
+        stats = {
+            "p1": {"total_dmg": 0, "max_hit": 0, "max_hit_move": "", "combos": 0, "homages": [], "arbiter_adj": 0, "fails": 0, "exhausted": 0},
+            "p2": {"total_dmg": 0, "max_hit": 0, "max_hit_move": "", "combos": 0, "homages": [], "arbiter_adj": 0, "fails": 0, "exhausted": 0},
+        }
+        for r in self.match_state.get("rounds", []):
+            r_item = {"round": r["round"], "p1": {}, "p2": {}}
+            for key in ("p1", "p2"):
+                side = r[key]
+                mv = side.get("task2_arbiter", {})
+                dmg = side.get("final_damage_dealt", 0)
+                stats[key]["total_dmg"] += dmg
+                if dmg > stats[key]["max_hit"]:
+                    stats[key]["max_hit"] = dmg
+                    stats[key]["max_hit_move"] = mv.get("move_name", "")
+                if side.get("combo_tier", 0) > 0:
+                    stats[key]["combos"] += 1
+                if side.get("classic_homage"):
+                    stats[key]["homages"].append(f"R{r['round']}:{side['classic_homage']}")
+                if mv.get("adjusted"):
+                    stats[key]["arbiter_adj"] += 1
+                if not side.get("cast_success", True):
+                    stats[key]["fails"] += 1
+                if "歸零" in str(side.get("combo_reset_reason", "")):
+                    stats[key]["exhausted"] += 1
+                r_item[key] = {
+                    "move": f"[{mv.get('element', '')}] {mv.get('move_name', '')}",
+                    "base_dmg": mv.get("damage", 0),
+                    "sp_cost": mv.get("sp_cost", 0),
+                    "adjusted": mv.get("adjusted", False),
+                    "arbiter_note": mv.get("arbiter_note", ""),
+                    "success": side.get("cast_success", True),
+                    "elem_mult": side.get("element_multiplier", 1.0),
+                    "combo_tier": side.get("combo_tier", 0),
+                    "homage": side.get("classic_homage", ""),
+                    "dmg_dealt": dmg,
+                    "reset": side.get("combo_reset_reason", ""),
+                }
+            if r.get("exhaustion_pursuit"):
+                ep = r["exhaustion_pursuit"]
+                r_item["pursuit"] = {
+                    "attacker": ep["attacker"],
+                    "move": ep["task2_arbiter"].get("move_name", ""),
+                    "dmg": ep["final_damage_dealt"],
+                }
+            post = r.get("post_round_state", {})
+            r_item["after_hp_sp"] = {
+                "p1": f"HP {post.get('p1', {}).get('hp', '?')} / SP {post.get('p1', {}).get('sp', '?')}",
+                "p2": f"HP {post.get('p2', {}).get('hp', '?')} / SP {post.get('p2', {}).get('sp', '?')}",
+            }
+            rounds_summary.append(r_item)
+
+        return {
+            "mode": self.match_state.get("mode"),
+            "ai_difficulty": self.match_state.get("ai_difficulty_title"),
+            "winner": self.match_state.get("winner"),
+            "total_rounds": len(rounds_summary),
+            "final_players": self.match_state.get("players"),
+            "stats": stats,
+            "rounds": rounds_summary,
+        }
+
+    def _fallback_review(self, digest):
+        s1 = digest["stats"]["p1"]
+        s2 = digest["stats"]["p2"]
+        return (
+            f"【賽事總覽與結果】\n"
+            f"本場共進行 {digest['total_rounds']} 回合，最終由「{digest['winner']}」獲勝"
+            f"（最終血量：{self.p1.name} {self.p1.hp} HP ｜ {self.p2.name} {self.p2.hp} HP）。\n\n"
+            f"【數據統計與表現分析】\n"
+            f"- {self.p1.name}：總傷害 {s1['total_dmg']}、單招最高 {s1['max_hit']}（{s1['max_hit_move']}）、"
+            f"觸發連招 {s1['combos']} 次、裁判修正 {s1['arbiter_adj']} 次、施法失敗 {s1['fails']} 次、枯竭 {s1['exhausted']} 次。\n"
+            f"- {self.p2.name}：總傷害 {s2['total_dmg']}、單招最高 {s2['max_hit']}（{s2['max_hit_move']}）、"
+            f"觸發連招 {s2['combos']} 次、裁判修正 {s2['arbiter_adj']} 次、施法失敗 {s2['fails']} 次、枯竭 {s2['exhausted']} 次。"
+        )
+
     def task5_post_match_review(self):
-        compact_state = json.dumps(self.match_state, ensure_ascii=False, indent=2)
+        digest = self.build_review_digest()
+        compact_state = json.dumps(digest, ensure_ascii=False, indent=2)
         prompt = render_template(self.prompts["task5"], match_state_json=compact_state)
-        review_text = self.gpt.run_text(prompt, out_tokens=1500)
-        if not review_text:
-            review_text = f"比賽結束，勝者為：{self.match_state['winner']}。"
-        return review_text
+        for tokens in (2500, 3500):
+            review_text = self.gpt.run_text(prompt, out_tokens=tokens)
+            if review_text and len(review_text) >= 40:
+                return review_text
+        return self._fallback_review(digest)
+
+    def task6_defeat_coach(self):
+        diff_title = self.ai_diff_cfg["title"] if self.ai_diff_cfg else self.p2.name
+        digest = self.build_review_digest()
+        compact_state = json.dumps(digest, ensure_ascii=False, indent=2)
+        prompt = render_template(
+            self.prompts["task6"],
+            ai_difficulty_title=diff_title,
+            ai_name=self.p2.name,
+            player_name=self.p1.name,
+            match_state_json=compact_state,
+        )
+        for tokens in (400, 800):
+            comment = self.gpt.run_text(prompt, out_tokens=tokens)
+            if comment:
+                return comment.splitlines()[0].strip()
+        return "這場敗在 SP 控管與連招銜接節奏，下一場建議多利用屬性克制與兩段式連招壓制對手。"
 
     def _sanitize_combo(self, player, raw_input, move, success, llm_tier, llm_reason):
         if not success or not move:
@@ -725,6 +872,8 @@ class FightingGameEngine:
         p2_tier, p2_combo_reason = self._sanitize_combo(
             self.p2, p2_raw, p2_t2, p2_success, clash.get("p2_combo_tier", 0), clash.get("p2_combo_reason", "")
         )
+        p1_homage = str(clash.get("p1_classic_homage") or "").strip() if p1_tier == 2 else ""
+        p2_homage = str(clash.get("p2_classic_homage") or "").strip() if p2_tier == 2 else ""
 
         p1_combo_mult = self.config.combo_multipliers[p1_tier]
         p2_combo_mult = self.config.combo_multipliers[p2_tier]
@@ -773,15 +922,18 @@ class FightingGameEngine:
             p2_combo_reset = True
             p2_reset_reason = "SP 不足未成功出招，連招紀錄已重置"
 
+        p1_homage_tag = f" [★經典致敬：{p1_homage}]" if p1_homage else ""
+        p2_homage_tag = f" [★經典致敬：{p2_homage}]" if p2_homage else ""
+
         self.broadcast("\n--- 交鋒實況播報 ---")
         self.broadcast(f"  {clash.get('clash_narration', '')}")
         self.broadcast(
             f"  >> {self.p1.name}：{p1_elem_rel} ｜ 連招 Tier {p1_tier}（×{p1_combo_mult:.2f}，{p1_combo_reason}）"
-            f" => 造成 {p1_final_dmg} 點傷害"
+            f"{p1_homage_tag} => 造成 {p1_final_dmg} 點傷害"
         )
         self.broadcast(
             f"  >> {self.p2.name}：{p2_elem_rel} ｜ 連招 Tier {p2_tier}（×{p2_combo_mult:.2f}，{p2_combo_reason}）"
-            f" => 造成 {p2_final_dmg} 點傷害"
+            f"{p2_homage_tag} => 造成 {p2_final_dmg} 點傷害"
         )
         if p1_combo_reset:
             self.broadcast(f"  [連招中斷] {self.p1.name}：{p1_reset_reason}。")
@@ -799,6 +951,7 @@ class FightingGameEngine:
                 "combo_tier": p1_tier,
                 "combo_multiplier": p1_combo_mult,
                 "combo_reason": p1_combo_reason,
+                "classic_homage": p1_homage,
                 "combo_chain_reset": p1_combo_reset,
                 "combo_reset_reason": p1_reset_reason,
                 "final_damage_dealt": p1_final_dmg,
@@ -813,6 +966,7 @@ class FightingGameEngine:
                 "combo_tier": p2_tier,
                 "combo_multiplier": p2_combo_mult,
                 "combo_reason": p2_combo_reason,
+                "classic_homage": p2_homage,
                 "combo_chain_reset": p2_combo_reset,
                 "combo_reset_reason": p2_reset_reason,
                 "final_damage_dealt": p2_final_dmg,
@@ -953,12 +1107,31 @@ class FightingGameEngine:
         self.broadcast("\n[系統] 正在生成賽後深度戰報，請稍候...")
 
         review_text = self.task5_post_match_review()
+
+        coach_comment = None
+        if self.mode == "pve" and self.p1.hp <= 0 and self.p2.hp > 0:
+            coach_comment = self.task6_defeat_coach()
+            self.match_state["defeat_coaching_comment"] = coach_comment
+            write_json(self.state_path, self.match_state)
+            review_text = (
+                f"{review_text}\n\n"
+                f"【挑戰失敗技術講評（{self.p2.name}）】\n"
+                f"{coach_comment}"
+            )
+
         write_txt(self.review_path, review_text)
 
         self.broadcast("\n" + "#" * 60)
         self.broadcast("# 賽後深度戰報")
         self.broadcast("#" * 60)
         self.broadcast(review_text)
+
+        if coach_comment:
+            self.broadcast("\n" + "=" * 60)
+            self.broadcast(f"  【{self.p2.name} 給你的改進建議】")
+            self.broadcast(f"  「{coach_comment}」")
+            self.broadcast("=" * 60)
+
         self.broadcast(
             f"\n[存檔完成]\n  對戰狀態檔：{self.state_path}\n  賽後戰報檔：{self.review_path}"
         )
@@ -1462,9 +1635,16 @@ def run_self_test(config):
 
     # Round 4: 驗證 P1 因為 Round 3 SP 歸零，本回合即使出招也不能延續連招
     engine.p1.sp = 50
-    r4 = engine.execute_round("召喚狂暴龍捲風席捲全場", "揮出重拳直擊")
+    r4 = engine.execute_round("雙手凝聚氣勁發射波動拳遠程壓制", "揮出重拳直擊")
     assert r4["p1"]["combo_tier"] == 0, "P1 上回合 SP 歸零已重置連招，本回合必為 Tier 0"
     engine.finalize_round(r4, lambda atk: "補刀")
+
+    # Round 5: 驗證經典格鬥致敬連招（波動拳 -> 昇龍拳）觸發 Tier 2 與 classic_homage 標籤
+    engine.p1.sp = 80
+    r5 = engine.execute_round("騰空躍起施展烈火昇龍拳對空重擊", "揮出普通直拳")
+    assert r5["p1"]["combo_tier"] == 2, "波動拳接昇龍拳應觸發 Tier 2 經典格鬥致敬"
+    assert "快打旋風" in r5["p1"]["classic_homage"], "應標記快打旋風致敬標籤"
+    engine.finalize_round(r5, lambda atk: "補刀")
 
     # 驗證雲端中繼房間邏輯與 4 碼房間代碼判斷
     assert is_cloud_room_code("A7K9") is True
@@ -1484,9 +1664,20 @@ def run_self_test(config):
     store.close_room(code)
     assert store.room_exists(code) is False
 
-    # 強制結束並測試賽後戰報與存檔
-    engine.p2.hp = 0
+    # 驗證能量守恆確定性校準（修復 damage=92, sp_cost=38 自相矛盾問題）
+    fixed_move = enforce_energy_conservation(
+        {"move_name": "烈焰重拳", "element": "火", "damage": 92, "sp_cost": 38, "description": "重拳", "adjusted": False},
+        config,
+    )
+    assert fixed_move["adjusted"] is True, "damage=92 但 sp_cost=38 應被強制校準"
+    assert 51 <= fixed_move["sp_cost"] <= 65, f"重招 SP 應落在 51~65，實際為 {fixed_move['sp_cost']}"
+    assert len(fixed_move["arbiter_note"]) <= 60, "裁判評語應保持精簡"
+
+    # 測試 PvE 玩家敗北時觸發「一句話技術講評」與存檔
+    engine.p1.hp = 0
+    engine.p2.hp = 120
     engine.finish_match()
+    assert engine.match_state["defeat_coaching_comment"], "PvE 玩家敗北時應產出一句話技術講評"
     assert os.path.exists(engine.state_path), "應產生對戰 JSON 存檔"
     assert os.path.exists(engine.review_path), "應產生賽後戰報檔"
 

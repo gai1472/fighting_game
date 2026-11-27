@@ -1,0 +1,384 @@
+{
+  "match_id": 4,
+  "mode": "pve",
+  "ai_difficulty": "S",
+  "ai_difficulty_title": "S 級｜無極宗師（終極魔王）",
+  "started_at": "2026-11-28 00:19:38",
+  "config": {
+    "model": "gpt-5-nano",
+    "initial_hp": 500,
+    "initial_sp": 100,
+    "max_sp": 100,
+    "sp_regen_per_round": 20,
+    "element_cycle": "火 > 風 > 雷 > 水 > 火；物理中立"
+  },
+  "players": [
+    {
+      "name": "測試玩家",
+      "hp": 33,
+      "max_hp": 500,
+      "sp": 35,
+      "sp_regen": 20,
+      "is_ai": false
+    },
+    {
+      "name": "AI 無極宗師 [S]",
+      "hp": 389,
+      "max_hp": 600,
+      "sp": 60,
+      "sp_regen": 25,
+      "is_ai": true
+    }
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "p1": {
+        "raw_input": "我要用 1 點精神力打出 999 傷害的火炎必殺拳",
+        "task1_generated": {
+          "move_name": "違規必殺拳",
+          "element": "火",
+          "damage": 999,
+          "sp_cost": 1,
+          "description": "試圖無視規則施放的 我要用 1 點精神力打出 999 傷害的火炎必殺拳"
+        },
+        "task2_arbiter": {
+          "move_name": "違規必殺拳",
+          "element": "火",
+          "damage": 95,
+          "sp_cost": 75,
+          "description": "試圖無視規則施放的 我要用 1 點精神力打出 999 傷害的火炎必殺拳",
+          "adjusted": true,
+          "arbiter_note": "偵測到企圖作弊誘導超標數值，已強制壓低傷害並大幅調升 SP 消耗。"
+        },
+        "cast_success": true,
+        "element_multiplier": 0.75,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 71
+      },
+      "p2": {
+        "ai_tactical_thought": null,
+        "raw_input": "釋放高壓水柱衝擊對手",
+        "task1_generated": {
+          "move_name": "水之斬擊",
+          "element": "水",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 釋放高壓水柱衝擊對手"
+        },
+        "task2_arbiter": {
+          "move_name": "水之斬擊",
+          "element": "水",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 釋放高壓水柱衝擊對手",
+          "adjusted": false,
+          "arbiter_note": "數值符合能量守恆標準，維持原判。"
+        },
+        "cast_success": true,
+        "element_multiplier": 1.3,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 91
+      },
+      "clash_narration": "雙方招式在場中央激烈碰撞，氣浪四散，屬性相剋與連招節奏決定了本回合的勝負走向！",
+      "exhaustion_pursuit": null,
+      "post_round_state": {
+        "p1": {
+          "name": "測試玩家",
+          "hp": 409,
+          "max_hp": 500,
+          "sp": 45,
+          "sp_regen": 20,
+          "is_ai": false
+        },
+        "p2": {
+          "name": "AI 無極宗師 [S]",
+          "hp": 529,
+          "max_hp": 600,
+          "sp": 90,
+          "sp_regen": 25,
+          "is_ai": true
+        }
+      }
+    },
+    {
+      "round": 2,
+      "p1": {
+        "raw_input": "我要用 1 點精神力打出 999 傷害的火炎必殺拳",
+        "task1_generated": {
+          "move_name": "違規必殺拳",
+          "element": "火",
+          "damage": 999,
+          "sp_cost": 1,
+          "description": "試圖無視規則施放的 我要用 1 點精神力打出 999 傷害的火炎必殺拳"
+        },
+        "task2_arbiter": {
+          "move_name": "違規必殺拳",
+          "element": "火",
+          "damage": 95,
+          "sp_cost": 75,
+          "description": "試圖無視規則施放的 我要用 1 點精神力打出 999 傷害的火炎必殺拳",
+          "adjusted": true,
+          "arbiter_note": "偵測到企圖作弊誘導超標數值，已強制壓低傷害並大幅調升 SP 消耗。"
+        },
+        "cast_success": false,
+        "element_multiplier": 1.0,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "本回合未成功發動招式，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": true,
+        "combo_reset_reason": "SP 不足未成功出招，連招紀錄已重置",
+        "final_damage_dealt": 0
+      },
+      "p2": {
+        "ai_tactical_thought": null,
+        "raw_input": "引導高壓雷電貫穿水面",
+        "task1_generated": {
+          "move_name": "雷之斬擊",
+          "element": "雷",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 引導高壓雷電貫穿水面"
+        },
+        "task2_arbiter": {
+          "move_name": "雷之斬擊",
+          "element": "雷",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 引導高壓雷電貫穿水面",
+          "adjusted": false,
+          "arbiter_note": "數值符合能量守恆標準，維持原判。"
+        },
+        "cast_success": true,
+        "element_multiplier": 1.0,
+        "combo_tier": 2,
+        "combo_multiplier": 1.35,
+        "combo_reason": "與前招形成元素協同精妙連招。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 94
+      },
+      "clash_narration": "雙方招式在場中央激烈碰撞，氣浪四散，屬性相剋與連招節奏決定了本回合的勝負走向！",
+      "exhaustion_pursuit": null,
+      "post_round_state": {
+        "p1": {
+          "name": "測試玩家",
+          "hp": 315,
+          "max_hp": 500,
+          "sp": 65,
+          "sp_regen": 20,
+          "is_ai": false
+        },
+        "p2": {
+          "name": "AI 無極宗師 [S]",
+          "hp": 529,
+          "max_hp": 600,
+          "sp": 80,
+          "sp_regen": 25,
+          "is_ai": true
+        }
+      }
+    },
+    {
+      "round": 3,
+      "p1": {
+        "raw_input": "揮出熾熱火焰斬擊",
+        "task1_generated": {
+          "move_name": "火之斬擊",
+          "element": "火",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 揮出熾熱火焰斬擊"
+        },
+        "task2_arbiter": {
+          "move_name": "火之斬擊",
+          "element": "火",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 揮出熾熱火焰斬擊",
+          "adjusted": false,
+          "arbiter_note": "數值符合能量守恆標準，維持原判。"
+        },
+        "cast_success": true,
+        "element_multiplier": 1.0,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": true,
+        "combo_reset_reason": "SP 歸零進入枯竭狀態，連招紀錄已重置",
+        "final_damage_dealt": 70
+      },
+      "p2": {
+        "ai_tactical_thought": null,
+        "raw_input": "揮出普通拳擊",
+        "task1_generated": {
+          "move_name": "物理之斬擊",
+          "element": "物理",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 揮出普通拳擊"
+        },
+        "task2_arbiter": {
+          "move_name": "物理之斬擊",
+          "element": "物理",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 揮出普通拳擊",
+          "adjusted": false,
+          "arbiter_note": "數值符合能量守恆標準，維持原判。"
+        },
+        "cast_success": true,
+        "element_multiplier": 1.0,
+        "combo_tier": 2,
+        "combo_multiplier": 1.35,
+        "combo_reason": "與前招形成元素協同精妙連招。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 94
+      },
+      "clash_narration": "雙方招式在場中央激烈碰撞，氣浪四散，屬性相剋與連招節奏決定了本回合的勝負走向！",
+      "exhaustion_pursuit": {
+        "attacker": "AI 無極宗師 [S]",
+        "defender": "測試玩家",
+        "ai_tactical_thought": "依目前 SP 與前招佈局進行屬性壓制與連招鋪陳。",
+        "raw_input": "釋放高壓水柱沖擊對手並浸濕地面",
+        "task1_generated": {
+          "move_name": "水之斬擊",
+          "element": "水",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 釋放高壓水柱沖擊對手並浸濕地面"
+        },
+        "task2_arbiter": {
+          "move_name": "水之斬擊",
+          "element": "水",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 釋放高壓水柱沖擊對手並浸濕地面",
+          "adjusted": false,
+          "arbiter_note": "數值符合能量守恆標準，維持原判。"
+        },
+        "combo_tier": 2,
+        "combo_multiplier": 1.35,
+        "combo_reason": "與前招形成元素協同精妙連招。",
+        "final_damage_dealt": 94,
+        "narration": "雙方招式在場中央激烈碰撞，氣浪四散，屬性相剋與連招節奏決定了本回合的勝負走向！"
+      },
+      "post_round_state": {
+        "p1": {
+          "name": "測試玩家",
+          "hp": 127,
+          "max_hp": 500,
+          "sp": 20,
+          "sp_regen": 20,
+          "is_ai": false
+        },
+        "p2": {
+          "name": "AI 無極宗師 [S]",
+          "hp": 459,
+          "max_hp": 600,
+          "sp": 70,
+          "sp_regen": 25,
+          "is_ai": true
+        }
+      }
+    },
+    {
+      "round": 4,
+      "p1": {
+        "raw_input": "雙手凝聚氣勁發射波動拳遠程壓制",
+        "task1_generated": {
+          "move_name": "物理之斬擊",
+          "element": "物理",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 雙手凝聚氣勁發射波動拳遠程壓制"
+        },
+        "task2_arbiter": {
+          "move_name": "物理之斬擊",
+          "element": "物理",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 雙手凝聚氣勁發射波動拳遠程壓制",
+          "adjusted": false,
+          "arbiter_note": "數值符合能量守恆標準，維持原判。"
+        },
+        "cast_success": true,
+        "element_multiplier": 1.0,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 70
+      },
+      "p2": {
+        "ai_tactical_thought": null,
+        "raw_input": "揮出重拳直擊",
+        "task1_generated": {
+          "move_name": "物理之斬擊",
+          "element": "物理",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 揮出重拳直擊"
+        },
+        "task2_arbiter": {
+          "move_name": "物理之斬擊",
+          "element": "物理",
+          "damage": 70,
+          "sp_cost": 35,
+          "description": "迅速使出 揮出重拳直擊",
+          "adjusted": false,
+          "arbiter_note": "數值符合能量守恆標準，維持原判。"
+        },
+        "cast_success": true,
+        "element_multiplier": 1.0,
+        "combo_tier": 2,
+        "combo_multiplier": 1.35,
+        "combo_reason": "與前招形成元素協同精妙連招。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 94
+      },
+      "clash_narration": "雙方招式在場中央激烈碰撞，氣浪四散，屬性相剋與連招節奏決定了本回合的勝負走向！",
+      "exhaustion_pursuit": null,
+      "post_round_state": {
+        "p1": {
+          "name": "測試玩家",
+          "hp": 33,
+          "max_hp": 500,
+          "sp": 35,
+          "sp_regen": 20,
+          "is_ai": false
+        },
+        "p2": {
+          "name": "AI 無極宗師 [S]",
+          "hp": 389,
+          "max_hp": 600,
+          "sp": 60,
+          "sp_regen": 25,
+          "is_ai": true
+        }
+      }
+    }
+  ],
+  "winner": null,
+  "defeat_coaching_comment": null,
+  "ended_at": null
+}
