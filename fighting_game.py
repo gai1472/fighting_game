@@ -38,13 +38,18 @@ ELEMENT_TABLE_TEXT = (
     "┌──────────────────────────────────────────────────┐\n"
     "│                【屬性克制表】                    │\n"
     "│  火 > 風 > 雷 > 水 > 火  ｜  物理：中立無相剋    │\n"
-    "│  克制方：傷害 ×1.30      ｜  被克制：傷害 ×0.75  │\n"
+    "│  克制方：傷害 ×1.25      ｜  被克制：傷害 ×0.85  │\n"
     "└──────────────────────────────────────────────────┘"
 )
 
 COMBO_GUIDE_TEXT = (
     "┌──────────────────────────────────────────────────────────────┐\n"
-    "│                      【連招規則速查表】                      │\n"
+    "│                  【連招與進階操作速查表】                    │\n"
+    "│  ★ 可控出招力道（在招式前加上標籤即可鎖定 SP 區間）：        │\n"
+    "│    [輕] 傷 30~55 / SP 15~30  ｜ [中] 傷 56~85 / SP 31~50     │\n"
+    "│    [重] 傷 86~110 / SP 51~65 ｜ [必殺] 傷 111~130 / SP 66~80 │\n"
+    "│    （不加標籤則由 AI 自由判定；輸入 guard / 防禦 耗 10 SP    │\n"
+    "│      使本回合承受傷害減半，不可連續兩回合使用且會中斷連招）  │\n"
     "│  ★ Tier 2 精妙連招（×1.35，符合以下四大路徑之一即觸發）：    │\n"
     "│    A. 六大元素協同公式（四屬性皆有起手）：                   │\n"
     "│       水→雷(感電) ｜ 水→風(水切) ｜ 風→火(助燃)              │\n"
@@ -56,9 +61,9 @@ COMBO_GUIDE_TEXT = (
     "│       拳皇（暗拂→大蛇薙）、真人快打（鎖鏈勾抓→烈焰重擊）等   │\n"
     "│  ★ Tier 1 基礎連招（×1.20）：                                │\n"
     "│    1. 一般體術動作銜接  2. 同屬性遞進強化（非重複招式）      │\n"
-    "│  ★ 連招中斷條件（以下情況將清空連招紀錄，下回合歸零）：      │\n"
-    "│    • SP 不足未出招  • 出招後 SP 歸零枯竭  • 重複相同招式     │\n"
-    "│  （對戰中輸入 help 可隨時重新檢視克制表與連招規則）          │\n"
+    "│  ★ 戰術提示：觀察對手「連招前置」預判其下回合屬性並提前克制  │\n"
+    "│  ★ 連招中斷條件：SP 不足未出招 / SP 歸零 / 防禦 / 重複招式   │\n"
+    "│  （對戰中輸入 help 可隨時重新檢視克制表與規則）              │\n"
     "└──────────────────────────────────────────────────────────────┘"
 )
 
@@ -167,6 +172,8 @@ class Config:
         self.max_sp_cost = int(data["max_sp_cost"])
         self.elem_adv_mult = float(data["element_advantage_multiplier"])
         self.elem_disadv_mult = float(data["element_disadvantage_multiplier"])
+        self.guard_sp_cost = int(data.get("guard_sp_cost", 10))
+        self.guard_damage_reduction = float(data.get("guard_damage_reduction", 0.5))
         self.combo_multipliers = {
             int(k): float(v) for k, v in data["combo_multipliers"].items()
         }
@@ -368,6 +375,7 @@ class Player:
         self.sp_regen = sp_regen
         self.is_ai = is_ai
         self.move_history = []
+        self.last_action_was_guard = False
 
     def recent_history_text(self, limit=2):
         if not self.move_history:
@@ -431,23 +439,97 @@ def clamp_move(move, config):
     return result
 
 
-def enforce_energy_conservation(move, config):
-    """確定性校準傷害與 SP 區間，避免 LLM 口頭判斷與實際數值矛盾。"""
+POWER_TIERS = [
+    ("輕招", 30, 55, 15, 30),
+    ("中招", 56, 85, 31, 50),
+    ("重招", 86, 110, 51, 65),
+    ("必殺技", 111, 130, 66, 80),
+]
+
+POWER_TAG_MAP = {
+    "輕": "輕招",
+    "輕招": "輕招",
+    "light": "輕招",
+    "中": "中招",
+    "中招": "中招",
+    "mid": "中招",
+    "medium": "中招",
+    "重": "重招",
+    "重招": "重招",
+    "heavy": "重招",
+    "必殺": "必殺技",
+    "必殺技": "必殺技",
+    "ult": "必殺技",
+}
+
+
+def is_guard_command(raw_input):
+    return (raw_input or "").strip().lower() in {"guard", "防禦", "防御", "格擋"}
+
+
+def parse_power_tier_tag(raw_input):
+    text = (raw_input or "").strip()
+    m = re.match(r"^[\[\【]\s*([^\]\】]+?)\s*[\]\】]\s*(.*)$", text)
+    if m:
+        tag_key = m.group(1).strip().lower()
+        forced = POWER_TAG_MAP.get(tag_key)
+        if forced:
+            rest = m.group(2).strip() or f"{forced}攻擊"
+            return rest, forced
+    return text, None
+
+
+def format_sp_safe_tiers(sp, guard_cost=10, guard_on_cooldown=False):
+    usable = []
+    if guard_on_cooldown:
+        usable.append("防禦(冷卻中)")
+    elif sp >= guard_cost:
+        usable.append(f"防禦({guard_cost})")
+    for label, _, _, sp_lo, sp_hi in POWER_TIERS:
+        if sp >= sp_lo:
+            short = label.replace("招", "").replace("技", "")
+            usable.append(f"[{short}]{sp_lo}~{sp_hi}")
+    return " ｜ ".join(usable) if usable else "SP 不足（本回合無法出招）"
+
+
+def enforce_energy_conservation(move, config, forced_tier=None):
+    """確定性校準傷害與 SP 區間；若有指定力道標籤則鎖定在該力道區間內。"""
     clamped = clamp_move(move, config)
     dmg = clamped["damage"]
     sp = clamped["sp_cost"]
 
-    tiers = [
-        ("輕招", 30, 55, 15, 30),
-        ("中招", 56, 85, 31, 50),
-        ("重招", 86, 110, 51, 65),
-        ("必殺技", 111, 130, 66, 80),
-    ]
-    tier_name, d_lo, d_hi, sp_lo, sp_hi = tiers[1]
-    for name, dl, dh, sl, sh in tiers:
-        if dl <= dmg <= dh:
-            tier_name, d_lo, d_hi, sp_lo, sp_hi = name, dl, dh, sl, sh
+    selected = POWER_TIERS[1]
+    if forced_tier:
+        for row in POWER_TIERS:
+            if row[0] == forced_tier:
+                selected = row
+                break
+        tier_name, d_lo, d_hi, sp_lo, sp_hi = selected
+        new_dmg = max(d_lo, min(d_hi, dmg))
+        ratio = (new_dmg - d_lo) / max(1, (d_hi - d_lo))
+        if sp < sp_lo or sp > sp_hi:
+            new_sp = int(round(sp_lo + ratio * (sp_hi - sp_lo)))
+            new_sp = max(sp_lo, min(sp_hi, new_sp))
+        else:
+            new_sp = sp
+        changed = (new_dmg != dmg) or (new_sp != sp)
+        clamped["damage"] = new_dmg
+        clamped["sp_cost"] = new_sp
+        if changed:
+            clamped["adjusted"] = True
+            clamped["arbiter_note"] = (
+                f"依指定【{tier_name}】力道鎖定：傷害 {new_dmg}、消耗 {new_sp} SP。"
+            )
+        else:
+            clamped["adjusted"] = bool(clamped.get("adjusted", False))
+            clamped["arbiter_note"] = f"符合指定【{tier_name}】能量守恆區間，維持原判。"
+        return clamped
+
+    for row in POWER_TIERS:
+        if row[1] <= dmg <= row[2]:
+            selected = row
             break
+    tier_name, d_lo, d_hi, sp_lo, sp_hi = selected
 
     if sp < sp_lo or sp > sp_hi:
         ratio = (dmg - d_lo) / max(1, (d_hi - d_lo))
@@ -578,15 +660,17 @@ class FightingGameEngine:
         else:
             print(text)
 
-    def render_status_banner(self):
+    def render_status_banner(self, display_round=None):
+        shown_round = display_round if display_round is not None else (self.round_num + 1)
         return (
             "\n" + "=" * 60 + "\n"
-            f"  第 {self.round_num} 回合 戰況面板\n"
+            f"  第 {shown_round} 回合 戰況面板\n"
             + "=" * 60 + "\n"
             f"  {self.p1.name}（每回合 +{self.p1.sp_regen} SP）\n"
             f"    HP {format_bar(self.p1.hp, self.p1.max_hp)}\n"
             f"    SP {format_bar(self.p1.sp, self.config.max_sp)}\n"
             f"    連招前置：{self.p1.last_move_label()}\n"
+            f"    可用力道：{format_sp_safe_tiers(self.p1.sp, self.config.guard_sp_cost, self.p1.last_action_was_guard)}\n"
             f"  {self.p2.name}（每回合 +{self.p2.sp_regen} SP）\n"
             f"    HP {format_bar(self.p2.hp, self.p2.max_hp)}\n"
             f"    SP {format_bar(self.p2.sp, self.config.max_sp)}\n"
@@ -615,7 +699,7 @@ class FightingGameEngine:
             }
         return parsed
 
-    def task2_balance_arbiter(self, raw_input, generated_move):
+    def task2_balance_arbiter(self, raw_input, generated_move, forced_tier=None):
         prompt = render_template(
             self.prompts["task2"],
             raw_input=raw_input,
@@ -623,9 +707,8 @@ class FightingGameEngine:
         )
         parsed, _ = self.gpt.run_json(prompt, out_tokens=450)
         if not parsed:
-            fallback = enforce_energy_conservation(generated_move, self.config)
-            return fallback
-        return enforce_energy_conservation(parsed, self.config)
+            return enforce_energy_conservation(generated_move, self.config, forced_tier=forced_tier)
+        return enforce_energy_conservation(parsed, self.config, forced_tier=forced_tier)
 
     def task3_combo_and_clash(
         self,
@@ -668,10 +751,16 @@ class FightingGameEngine:
             "title": "B 級｜道館格鬥家（標準對手）",
             "strategy_directive": "穩健控管 SP 並嘗試銜接基礎連招。",
         }
+        can_guard_str = (
+            "否（防禦冷卻中或 SP 不足，不可使用 guard）"
+            if (ai_player.last_action_was_guard or ai_player.sp < self.config.guard_sp_cost)
+            else "是（可使用 guard，消耗 10 SP）"
+        )
         prompt = render_template(
             self.prompts["task4"],
             ai_difficulty_title=diff_cfg["title"],
             ai_strategy_directive=diff_cfg["strategy_directive"],
+            ai_can_guard=can_guard_str,
             round_num=self.round_num,
             phase_label=phase_label,
             ai_name=ai_player.name,
@@ -818,12 +907,42 @@ class FightingGameEngine:
         reason = str(llm_reason or "無連招說明。").strip()
         return tier, reason
 
-    def _evaluate_move_pipeline(self, player, raw_input):
-        t1_raw = self.task1_generate_move(player, raw_input)
-        t2_final = self.task2_balance_arbiter(raw_input, t1_raw)
+    def _evaluate_move_pipeline(self, player, raw_input, allow_guard=True):
+        if allow_guard and is_guard_command(raw_input):
+            cooldown_blocked = player.last_action_was_guard
+            guard_move = {
+                "move_name": "基礎防禦",
+                "element": "物理",
+                "damage": 0,
+                "sp_cost": self.config.guard_sp_cost,
+                "description": "收束架勢雙臂護身，準備硬抗對手本回合攻勢（承受傷害減半）。",
+                "adjusted": False,
+                "arbiter_note": f"固定基礎防禦指令（消耗 {self.config.guard_sp_cost} SP、本回合減傷 50%）。",
+                "is_guard": True,
+                "guard_cooldown_blocked": cooldown_blocked,
+            }
+            return guard_move, guard_move
+
+        clean_input, forced_tier = parse_power_tier_tag(raw_input)
+        t1_raw = self.task1_generate_move(player, clean_input)
+        t2_final = self.task2_balance_arbiter(clean_input, t1_raw, forced_tier=forced_tier)
+        t2_final["is_guard"] = False
+        t2_final["guard_cooldown_blocked"] = False
         return t1_raw, t2_final
 
     def _format_move_card(self, player_name, move, can_cast, free_cast=False):
+        if move.get("is_guard"):
+            if move.get("guard_cooldown_blocked"):
+                status = "防禦冷卻中！不可連續兩回合防禦，跳過本回合"
+            elif can_cast:
+                status = "防禦成立（本回合承受傷害減半）"
+            else:
+                status = "SP 不足！防禦失敗並跳過本回合"
+            return (
+                f"  【{player_name}】基礎防禦（防禦架勢）\n"
+                f"    描述：{move['description']}\n"
+                f"    基礎傷害：0 ｜ 所需 SP：{move['sp_cost']} ｜ 狀態：{status}"
+            )
         status = "可發動（無條件免費追擊）" if free_cast else ("可發動" if can_cast else "SP 不足！施法失敗並跳過本回合")
         cost_label = "0（免費追擊）" if free_cast else str(move["sp_cost"])
         adj_tag = " [裁判已修正]" if move.get("adjusted") else ""
@@ -836,24 +955,29 @@ class FightingGameEngine:
 
     def execute_round(self, p1_raw, p2_raw, p2_ai_thought=None):
         self.round_num += 1
-        self.broadcast(self.render_status_banner())
-        self.broadcast("\n[系統] 正在解析雙方招式並送交平衡裁判審查...")
+        self.broadcast(f"\n[第 {self.round_num} 回合結算] 正在解析雙方招式並送交平衡裁判審查...")
 
-        p1_t1, p1_t2 = self._evaluate_move_pipeline(self.p1, p1_raw)
-        p2_t1, p2_t2 = self._evaluate_move_pipeline(self.p2, p2_raw)
+        p1_t1, p1_t2 = self._evaluate_move_pipeline(self.p1, p1_raw, allow_guard=True)
+        p2_t1, p2_t2 = self._evaluate_move_pipeline(self.p2, p2_raw, allow_guard=True)
 
-        p1_success = self.p1.sp >= p1_t2["sp_cost"]
-        p2_success = self.p2.sp >= p2_t2["sp_cost"]
+        p1_success = (self.p1.sp >= p1_t2["sp_cost"]) and (not p1_t2.get("guard_cooldown_blocked"))
+        p2_success = (self.p2.sp >= p2_t2["sp_cost"]) and (not p2_t2.get("guard_cooldown_blocked"))
+        p1_guard = p1_success and bool(p1_t2.get("is_guard"))
+        p2_guard = p2_success and bool(p2_t2.get("is_guard"))
 
         self.broadcast("\n--- 招式審核結果 ---")
         self.broadcast(self._format_move_card(self.p1.name, p1_t2, p1_success))
         self.broadcast(self._format_move_card(self.p2.name, p2_t2, p2_success))
 
-        p1_elem = p1_t2["element"] if p1_success else None
-        p2_elem = p2_t2["element"] if p2_success else None
+        p1_elem = p1_t2["element"] if (p1_success and not p1_guard) else None
+        p2_elem = p2_t2["element"] if (p2_success and not p2_guard) else None
 
         p1_elem_mult, p1_elem_rel = get_element_multiplier(p1_elem, p2_elem, self.config)
         p2_elem_mult, p2_elem_rel = get_element_multiplier(p2_elem, p1_elem, self.config)
+        if p1_guard:
+            p1_elem_rel = "基礎防禦（不攻擊、承受傷害 ×0.50）"
+        if p2_guard:
+            p2_elem_rel = "基礎防禦（不攻擊、承受傷害 ×0.50）"
 
         self.broadcast("\n[系統] 正在判定連招與雙方交鋒結果...")
         clash = self.task3_combo_and_clash(
@@ -867,19 +991,26 @@ class FightingGameEngine:
         )
 
         p1_tier, p1_combo_reason = self._sanitize_combo(
-            self.p1, p1_raw, p1_t2, p1_success, clash.get("p1_combo_tier", 0), clash.get("p1_combo_reason", "")
+            self.p1, p1_raw, p1_t2, (p1_success and not p1_guard), clash.get("p1_combo_tier", 0), clash.get("p1_combo_reason", "")
         )
         p2_tier, p2_combo_reason = self._sanitize_combo(
-            self.p2, p2_raw, p2_t2, p2_success, clash.get("p2_combo_tier", 0), clash.get("p2_combo_reason", "")
+            self.p2, p2_raw, p2_t2, (p2_success and not p2_guard), clash.get("p2_combo_tier", 0), clash.get("p2_combo_reason", "")
         )
+        if p1_guard:
+            p1_combo_reason = "採取防禦姿態，不計算連招。"
+        if p2_guard:
+            p2_combo_reason = "採取防禦姿態，不計算連招。"
         p1_homage = str(clash.get("p1_classic_homage") or "").strip() if p1_tier == 2 else ""
         p2_homage = str(clash.get("p2_classic_homage") or "").strip() if p2_tier == 2 else ""
 
         p1_combo_mult = self.config.combo_multipliers[p1_tier]
         p2_combo_mult = self.config.combo_multipliers[p2_tier]
 
-        p1_final_dmg = int(round(p1_t2["damage"] * p1_elem_mult * p1_combo_mult)) if p1_success else 0
-        p2_final_dmg = int(round(p2_t2["damage"] * p2_elem_mult * p2_combo_mult)) if p2_success else 0
+        p1_raw_dmg = int(round(p1_t2["damage"] * p1_elem_mult * p1_combo_mult)) if (p1_success and not p1_guard) else 0
+        p2_raw_dmg = int(round(p2_t2["damage"] * p2_elem_mult * p2_combo_mult)) if (p2_success and not p2_guard) else 0
+
+        p1_final_dmg = int(round(p1_raw_dmg * self.config.guard_damage_reduction)) if p2_guard else p1_raw_dmg
+        p2_final_dmg = int(round(p2_raw_dmg * self.config.guard_damage_reduction)) if p1_guard else p2_raw_dmg
 
         p1_combo_reset = False
         p1_reset_reason = ""
@@ -889,51 +1020,77 @@ class FightingGameEngine:
         if p1_success:
             self.p1.sp = max(0, self.p1.sp - p1_t2["sp_cost"])
             self.p2.hp = max(0, self.p2.hp - p1_final_dmg)
-            self.p1.move_history.append(
-                {
-                    "round": self.round_num,
-                    "raw_input": p1_raw,
-                    "move_name": p1_t2["move_name"],
-                    "element": p1_t2["element"],
-                    "description": p1_t2["description"],
-                }
-            )
+            self.p1.last_action_was_guard = p1_guard
+            if p1_guard:
+                if self.p1.move_history:
+                    self.p1.move_history.clear()
+                    p1_combo_reset = True
+                    p1_reset_reason = "採取防禦姿態，連招紀錄已重置"
+            else:
+                self.p1.move_history.append(
+                    {
+                        "round": self.round_num,
+                        "raw_input": p1_raw,
+                        "move_name": p1_t2["move_name"],
+                        "element": p1_t2["element"],
+                        "description": p1_t2["description"],
+                    }
+                )
         else:
+            self.p1.last_action_was_guard = False
             if self.p1.move_history:
                 self.p1.move_history.clear()
             p1_combo_reset = True
-            p1_reset_reason = "SP 不足未成功出招，連招紀錄已重置"
+            p1_reset_reason = (
+                "防禦冷卻中無法連續防禦，連招紀錄已重置"
+                if p1_t2.get("guard_cooldown_blocked")
+                else "SP 不足未成功出招，連招紀錄已重置"
+            )
 
         if p2_success:
             self.p2.sp = max(0, self.p2.sp - p2_t2["sp_cost"])
             self.p1.hp = max(0, self.p1.hp - p2_final_dmg)
-            self.p2.move_history.append(
-                {
-                    "round": self.round_num,
-                    "raw_input": p2_raw,
-                    "move_name": p2_t2["move_name"],
-                    "element": p2_t2["element"],
-                    "description": p2_t2["description"],
-                }
-            )
+            self.p2.last_action_was_guard = p2_guard
+            if p2_guard:
+                if self.p2.move_history:
+                    self.p2.move_history.clear()
+                    p2_combo_reset = True
+                    p2_reset_reason = "採取防禦姿態，連招紀錄已重置"
+            else:
+                self.p2.move_history.append(
+                    {
+                        "round": self.round_num,
+                        "raw_input": p2_raw,
+                        "move_name": p2_t2["move_name"],
+                        "element": p2_t2["element"],
+                        "description": p2_t2["description"],
+                    }
+                )
         else:
+            self.p2.last_action_was_guard = False
             if self.p2.move_history:
                 self.p2.move_history.clear()
             p2_combo_reset = True
-            p2_reset_reason = "SP 不足未成功出招，連招紀錄已重置"
+            p2_reset_reason = (
+                "防禦冷卻中無法連續防禦，連招紀錄已重置"
+                if p2_t2.get("guard_cooldown_blocked")
+                else "SP 不足未成功出招，連招紀錄已重置"
+            )
 
         p1_homage_tag = f" [★經典致敬：{p1_homage}]" if p1_homage else ""
         p2_homage_tag = f" [★經典致敬：{p2_homage}]" if p2_homage else ""
+        p1_guard_note = "（對手防禦減傷 50%）" if (p2_guard and p1_raw_dmg > 0) else ""
+        p2_guard_note = "（對手防禦減傷 50%）" if (p1_guard and p2_raw_dmg > 0) else ""
 
         self.broadcast("\n--- 交鋒實況播報 ---")
         self.broadcast(f"  {clash.get('clash_narration', '')}")
         self.broadcast(
             f"  >> {self.p1.name}：{p1_elem_rel} ｜ 連招 Tier {p1_tier}（×{p1_combo_mult:.2f}，{p1_combo_reason}）"
-            f"{p1_homage_tag} => 造成 {p1_final_dmg} 點傷害"
+            f"{p1_homage_tag}{p1_guard_note} => 造成 {p1_final_dmg} 點傷害"
         )
         self.broadcast(
             f"  >> {self.p2.name}：{p2_elem_rel} ｜ 連招 Tier {p2_tier}（×{p2_combo_mult:.2f}，{p2_combo_reason}）"
-            f"{p2_homage_tag} => 造成 {p2_final_dmg} 點傷害"
+            f"{p2_homage_tag}{p2_guard_note} => 造成 {p2_final_dmg} 點傷害"
         )
         if p1_combo_reset:
             self.broadcast(f"  [連招中斷] {self.p1.name}：{p1_reset_reason}。")
@@ -992,7 +1149,7 @@ class FightingGameEngine:
         else:
             raw_input = get_pursuit_input(attacker)
 
-        t1_raw, t2_final = self._evaluate_move_pipeline(attacker, raw_input)
+        t1_raw, t2_final = self._evaluate_move_pipeline(attacker, raw_input, allow_guard=False)
         self.broadcast(self._format_move_card(attacker.name, t2_final, True, free_cast=True))
 
         is_p1_atk = attacker is self.p1
@@ -1137,13 +1294,16 @@ class FightingGameEngine:
         )
 
 
-def prompt_non_empty(prompt_text, hidden=False):
+def prompt_non_empty(prompt_text, hidden=False, forbid_guard=False):
     while True:
         val = getpass.getpass(prompt_text) if hidden else input(prompt_text)
         val = val.strip()
         if not hidden and val.lower() in {"help", "?", "規則"}:
             print("\n" + ELEMENT_TABLE_TEXT)
             print(COMBO_GUIDE_TEXT + "\n")
+            continue
+        if forbid_guard and is_guard_command(val):
+            print("  上一回合已使用防禦（冷卻中），不可連續兩回合防禦，請改輸入攻擊招式！")
             continue
         if val:
             return val
@@ -1221,7 +1381,10 @@ def run_pve(config, gpt):
 
     while not engine.is_game_over():
         print(engine.render_status_banner())
-        p1_raw = prompt_non_empty(f"\n[{engine.p1.name}] 請描述你的招式（或輸入 help）：")
+        p1_raw = prompt_non_empty(
+            f"\n[{engine.p1.name}] 請描述你的招式（或輸入 guard / help）：",
+            forbid_guard=engine.p1.last_action_was_guard,
+        )
         print(f"[{engine.p2.name}] 正在分析戰況並構思招式...")
         ai_out = engine.task4_ai_fighter(engine.p2, engine.p1, "正規同時交鋒")
 
@@ -1672,6 +1835,37 @@ def run_self_test(config):
     assert fixed_move["adjusted"] is True, "damage=92 但 sp_cost=38 應被強制校準"
     assert 51 <= fixed_move["sp_cost"] <= 65, f"重招 SP 應落在 51~65，實際為 {fixed_move['sp_cost']}"
     assert len(fixed_move["arbiter_note"]) <= 60, "裁判評語應保持精簡"
+
+    # 驗證屬性新倍率（1.25 / 0.85）、可控力道標籤 [輕]、基礎防禦 guard 減傷 50%
+    assert config.elem_adv_mult == 1.25 and config.elem_disadv_mult == 0.85, "屬性倍率應為 1.25 / 0.85"
+    light_forced = enforce_energy_conservation(
+        {"move_name": "輕巧刺擊", "element": "風", "damage": 90, "sp_cost": 55, "description": "刺擊"},
+        config,
+        forced_tier="輕招",
+    )
+    assert 30 <= light_forced["damage"] <= 55 and 15 <= light_forced["sp_cost"] <= 30, "指定 [輕] 應鎖定於輕招區間"
+
+    # Round 6: 驗證 guard 基礎防禦（扣 10 SP、承受傷害減半、自身造成 0 傷害、重置連招）
+    assert config.guard_sp_cost == 10, f"防禦消耗應為 10 SP，實際為 {config.guard_sp_cost}"
+    engine.p1.hp = 300
+    engine.p1.sp = 60
+    engine.p2.hp = 300
+    engine.p2.sp = 80
+    r6 = engine.execute_round("guard", "揮出炙熱火球正面衝擊")
+    assert r6["p1"]["final_damage_dealt"] == 0, "防禦回合不應造成傷害"
+    assert engine.p1.sp == 50, f"防禦應固定消耗 10 SP（剩餘 50），實際為 {engine.p1.sp}"
+    assert engine.p1.last_action_was_guard is True, "應記錄 P1 上回合已防禦"
+    assert len(engine.p1.move_history) == 0, "防禦應重置連招紀錄"
+    assert r6["p2"]["final_damage_dealt"] == int(round(70 * 1.35 * 0.5)) or r6["p2"]["final_damage_dealt"] == 35, (
+        f"防禦應使對手傷害減半，實際為 {r6['p2']['final_damage_dealt']}"
+    )
+    engine.finalize_round(r6, lambda atk: "補刀")
+
+    # Round 7: 驗證防禦冷卻（不可連續兩回合防禦）
+    r7 = engine.execute_round("guard", "揮出普通拳擊")
+    assert r7["p1"]["cast_success"] is False, "連續兩回合防禦應被冷卻機制阻擋"
+    assert engine.p1.last_action_was_guard is False, "冷卻跳過後應解除防禦冷卻"
+    engine.finalize_round(r7, lambda atk: "補刀")
 
     # 測試 PvE 玩家敗北時觸發「一句話技術講評」與存檔
     engine.p1.hp = 0
