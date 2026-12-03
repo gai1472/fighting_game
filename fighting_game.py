@@ -247,8 +247,8 @@ class MockGPTClient:
         self.turn_counter = 0
 
     def run_text(self, prompt_text, out_tokens=600, reasoning_effort="minimal"):
-        if "精準的一句話技術講評" in prompt_text:
-            return "你的進攻企圖明確，但因 SP 控管失誤導致斷招與枯竭遭追擊，下一場請先穩住精神力並善用屬性克制與 Tier 2 連招。"
+        if "依你的等級切換專屬口吻" in prompt_text:
+            return "第 3 回合 SP 乾到見底還敢硬拚，送本座一頓免費加菜是太客氣了嗎？回去把 SP 控管跟防枯竭練穩，再來挑戰吧！"
         return (
             "【賽事總覽與結果】\n"
             "本場為離線模擬測試賽，雙方展開多回合屬性與連招攻防。\n\n"
@@ -750,6 +750,7 @@ class FightingGameEngine:
             "players": [self.p1.to_dict(), self.p2.to_dict()],
             "rounds": [],
             "winner": None,
+            "winner_taunt": None,
             "defeat_coaching_comment": None,
             "ended_at": None,
         }
@@ -950,6 +951,7 @@ class FightingGameEngine:
             "mode": self.match_state.get("mode"),
             "ai_difficulty": self.match_state.get("ai_difficulty_title"),
             "winner": self.match_state.get("winner"),
+            "winner_taunt": self.match_state.get("winner_taunt"),
             "total_rounds": len(rounds_summary),
             "final_players": self.match_state.get("players"),
             "stats": stats,
@@ -1416,13 +1418,17 @@ class FightingGameEngine:
     def is_game_over(self):
         return self.p1.hp <= 0 or self.p2.hp <= 0
 
-    def finish_match(self):
+    def finish_match(self, get_winner_taunt=None):
+        winner_player = None
+        loser_player = None
         if self.p1.hp <= 0 and self.p2.hp <= 0:
             winner = "平手（雙方同歸於盡）"
         elif self.p1.hp > 0:
             winner = self.p1.name
+            winner_player, loser_player = self.p1, self.p2
         else:
             winner = self.p2.name
+            winner_player, loser_player = self.p2, self.p1
 
         self.match_state["winner"] = winner
         self.match_state["ended_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1432,9 +1438,38 @@ class FightingGameEngine:
         self.broadcast(f"  比賽結束！勝者：{winner}")
         self.broadcast(f"  最終血量：{self.p1.name} {self.p1.hp} HP ｜ {self.p2.name} {self.p2.hp} HP")
         self.broadcast("=" * 60)
+
+        taunt_text = ""
+        if (
+            self.mode in {"local_pvp", "network_pvp"}
+            and winner_player is not None
+            and get_winner_taunt is not None
+        ):
+            try:
+                taunt_text = (get_winner_taunt(winner_player, loser_player) or "").strip()
+            except Exception:
+                taunt_text = ""
+            if taunt_text:
+                self.match_state["winner_taunt"] = {
+                    "from": winner_player.name,
+                    "to": loser_player.name,
+                    "text": taunt_text,
+                }
+                write_json(self.state_path, self.match_state)
+                self.broadcast("\n" + "=" * 60)
+                self.broadcast(f"  【勝者宣言】{winner_player.name} 對 {loser_player.name} 喊話：")
+                self.broadcast(f"  「{taunt_text}」")
+                self.broadcast("=" * 60)
+
         self.broadcast("\n[系統] 正在生成賽後深度戰報，請稍候...")
 
         review_text = self.task5_post_match_review()
+        if taunt_text and winner_player is not None:
+            review_text = (
+                f"{review_text}\n\n"
+                f"【勝者勝利宣言（{winner_player.name} → {loser_player.name}）】\n"
+                f"「{taunt_text}」"
+            )
 
         coach_comment = None
         if self.mode == "pve" and self.p1.hp <= 0 and self.p2.hp > 0:
@@ -1591,6 +1626,13 @@ class NetworkHostBridge:
             raise ConnectionError("收到非預期的連線封包。")
         return str(pkt.get("move_text", "")).strip() or "[輕] 基礎直拳"
 
+    def request_remote_text(self, prompt_text):
+        self.send_packet({"type": "prompt_text", "prompt": prompt_text})
+        pkt = self.recv_packet()
+        if pkt.get("type") != "text_response":
+            return ""
+        return str(pkt.get("text", "")).strip()
+
     def close(self, summary="連線結束"):
         try:
             self.send_packet({"type": "game_over", "text": summary})
@@ -1723,7 +1765,11 @@ def run_local_pvp(config, gpt):
             ),
         )
 
-    engine.finish_match()
+    engine.finish_match(
+        get_winner_taunt=lambda w, l: input(
+            f"\n[{w.name} 勝者宣言] 想對 {l.name} 喊一句話或嘲諷嗎？（直接按 Enter 略過）："
+        ).strip()
+    )
 
 
 def _http_json(method, url, body=None, timeout=30.0):
@@ -1826,6 +1872,13 @@ class RelayHostBridge:
             raise ConnectionError("收到非預期的連線封包。")
         return str(pkt.get("move_text", "")).strip() or "[輕] 基礎直拳"
 
+    def request_remote_text(self, prompt_text):
+        self.send_packet({"type": "prompt_text", "prompt": prompt_text})
+        pkt = self.recv_packet()
+        if pkt.get("type") != "text_response":
+            return ""
+        return str(pkt.get("text", "")).strip()
+
     def close(self, summary="連線結束"):
         try:
             self.send_packet({"type": "game_over", "text": summary})
@@ -1900,7 +1953,14 @@ def _run_host_match_loop(config, gpt, p1_name, bridge):
 
         engine.finalize_round(record, get_pursuit)
 
-    engine.finish_match()
+    def get_network_taunt(winner_player, loser_player):
+        prompt = f"\n[{winner_player.name} 勝者宣言] 想對 {loser_player.name} 喊一句話或嘲諷嗎？（直接按 Enter 略過）："
+        if winner_player is engine.p1:
+            return input(prompt).strip()
+        print(f"[系統] 等待勝者 {winner_player.name} 發表勝利宣言...")
+        return bridge.request_remote_text(prompt)
+
+    engine.finish_match(get_winner_taunt=get_network_taunt)
 
 
 def run_relay_host(config, gpt):
@@ -2023,6 +2083,18 @@ def run_relay_client(config, room_code):
                         timeout=20.0,
                     )
                     print("[系統] 已送出招式，等待房主結算...")
+                elif pkt_type == "prompt_text":
+                    txt = input(pkt.get("prompt", "請輸入訊息：")).strip()
+                    _http_json(
+                        "POST",
+                        f"{relay_url}/send",
+                        {
+                            "room": code,
+                            "sender": "client",
+                            "payload": {"type": "text_response", "text": txt},
+                        },
+                        timeout=20.0,
+                    )
                 elif pkt_type == "game_over":
                     print(f"\n[系統] {pkt.get('text', '對戰結束。')}")
                     return
@@ -2088,6 +2160,10 @@ def run_network_client(config):
                 resp = json.dumps({"type": "move_response", "move_text": move_text}, ensure_ascii=False) + "\n"
                 sock.sendall(resp.encode("utf-8"))
                 print("[系統] 已送出招式，等待房主結算...")
+            elif pkt_type == "prompt_text":
+                txt = input(pkt.get("prompt", "請輸入訊息：")).strip()
+                resp = json.dumps({"type": "text_response", "text": txt}, ensure_ascii=False) + "\n"
+                sock.sendall(resp.encode("utf-8"))
             elif pkt_type == "game_over":
                 print(f"\n[系統] {pkt.get('text', '對戰結束。')}")
                 break
@@ -2235,6 +2311,16 @@ def run_self_test(config):
     assert engine.match_state["defeat_coaching_comment"], "PvE 玩家敗北時應產出一句話技術講評"
     assert os.path.exists(engine.state_path), "應產生對戰 JSON 存檔"
     assert os.path.exists(engine.review_path), "應產生賽後戰報檔"
+
+    # 測試 PvP 勝者勝利宣言（winner_taunt）寫入存檔與戰報
+    pvp_eng = FightingGameEngine(config, gpt, "local_pvp", "勝者A", "敗者B")
+    pvp_eng.p1.hp = 200
+    pvp_eng.p2.hp = 0
+    pvp_eng.finish_match(get_winner_taunt=lambda w, l: "下次記得算好 SP 再按必殺技喔！")
+    assert pvp_eng.match_state["winner_taunt"]["text"] == "下次記得算好 SP 再按必殺技喔！"
+    assert "下次記得算好 SP 再按必殺技喔！" in read_txt(pvp_eng.review_path)
+    os.remove(pvp_eng.state_path)
+    os.remove(pvp_eng.review_path)
 
     # 測試本機 loopback socket 連線封包收發
     test_port = 54321
