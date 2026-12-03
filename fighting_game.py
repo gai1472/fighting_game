@@ -45,22 +45,19 @@ ELEMENT_TABLE_TEXT = (
 COMBO_GUIDE_TEXT = (
     "┌──────────────────────────────────────────────────────────────┐\n"
     "│                  【連招與進階操作速查表】                    │\n"
-    "│  ★ 可控出招力道（在招式前加上標籤即可鎖定 SP 區間）：        │\n"
-    "│    [輕] 傷 30~55 / SP 15~30  ｜ [中] 傷 56~85 / SP 31~50     │\n"
-    "│    [重] 傷 86~110 / SP 51~65 ｜ [必殺] 傷 111~130 / SP 66~80 │\n"
-    "│    （不加標籤則由 AI 自由判定；輸入 guard / 防禦 耗 10 SP    │\n"
-    "│      使本回合承受傷害減半，不可連續兩回合使用且會中斷連招）  │\n"
-    "│  ★ Tier 2 精妙連招（×1.35，符合以下四大路徑之一即觸發）：    │\n"
-    "│    A. 六大元素協同公式（四屬性皆有起手）：                   │\n"
-    "│       水→雷(感電) ｜ 水→風(水切) ｜ 風→火(助燃)              │\n"
-    "│       火→風(爆風) ｜ 雷→火(電漿) ｜ 雷→物理(麻痺重擊)        │\n"
+    "│  ★ 強制兩步驟行動（先選力道 1~4 或 5 防禦，再輸入招式）：    │\n"
+    "│    1.輕招(30~55傷/15~30SP)  ｜ 2.中招(56~85傷/31~50SP)       │\n"
+    "│    3.重招(86~110傷/51~65SP) ｜ 4.必殺(111~130傷/66~80SP)     │\n"
+    "│    5.基礎防禦(固定耗 10 SP｜減傷 50%，不可連兩回合使用)      │\n"
+    "│  ★ Tier 2 精妙連招（×1.35，需具高階戰術或經典致敬）：        │\n"
+    "│    A. 經典格鬥遊戲致敬連段（顯示專屬彩蛋標籤）：             │\n"
+    "│       快打旋風（波動拳→昇龍拳、西伯利亞特快車→大劇院風暴摔） │\n"
+    "│       餓狼傳說（能量波→燃燒指節）、拳皇（暗拂→大蛇薙）等     │\n"
     "│    B. 場地鋪場 → 引爆收尾（撒油點火、濃煙背刺、佈線通電）    │\n"
     "│    C. 控場破防 → 針對終結（束縛／倒地／暈眩後針對弱點重擊）  │\n"
-    "│    D. 經典格鬥遊戲致敬連段（顯示專屬彩蛋標籤）：             │\n"
-    "│       快打旋風（波動拳→昇龍拳）、餓狼傳說（能量波→燃燒指節） │\n"
-    "│       拳皇（暗拂→大蛇薙）、真人快打（鎖鏈勾抓→烈焰重擊）等   │\n"
-    "│  ★ Tier 1 基礎連招（×1.20）：                                │\n"
-    "│    1. 一般體術動作銜接  2. 同屬性遞進強化（非重複招式）      │\n"
+    "│  ★ Tier 1 基礎連招（×1.20，單向元素連攜或體術銜接）：        │\n"
+    "│    1. 單向元素連攜：水 → 雷 → 火 → 風 → 水（不逆向重複）     │\n"
+    "│    2. 一般體術動作銜接或同屬性遞進強化（非重複招式）         │\n"
     "│  ★ 戰術提示：觀察對手「連招前置」預判其下回合屬性並提前克制  │\n"
     "│  ★ 連招中斷條件：SP 不足未出招 / SP 歸零 / 防禦 / 重複招式   │\n"
     "│  （對戰中輸入 help 可隨時重新檢視克制表與規則）              │\n"
@@ -467,14 +464,51 @@ def is_guard_command(raw_input):
     return (raw_input or "").strip().lower() in {"guard", "防禦", "防御", "格擋"}
 
 
+ELEMENT_TIER1_CHAIN = {
+    ("水", "雷"): "單向元素連攜（水 → 雷：感電傳導）",
+    ("雷", "火"): "單向元素連攜（雷 → 火：電漿過載）",
+    ("火", "風"): "單向元素連攜（火 → 風：熱浪爆風）",
+    ("風", "水"): "單向元素連攜（風 → 水：暴風水切）",
+}
+
+CLASSIC_HOMAGE_RULES = [
+    (["波動拳", "氣功波"], ["昇龍拳", "真空波動拳"], "快打旋風｜隆・波動昇龍連段"),
+    (["龍捲旋風腳", "旋風腳"], ["昇龍拳"], "快打旋風｜龍捲昇龍連段"),
+    (["百裂腳"], ["氣功掌", "鳳翼扇"], "快打旋風｜春麗・百裂終結連段"),
+    (["西伯利亞特快車", "螺旋打樁機"], ["大劇院風暴摔", "忠誠粉絲", "螺旋打樁機"], "快打旋風｜桑吉爾夫・投技奧義連段"),
+    (["音速手刀"], ["腳刀"], "快打旋風｜古烈・手刀腳刀連段"),
+    (["能量波", "power wave"], ["燃燒指節", "能量間歇泉", "burning knuckle", "power geyser"], "餓狼傳說｜泰瑞・能量爆發連段"),
+    (["烈風拳"], ["疾風拳", "羅生門"], "餓狼傳說｜基斯・烈風奧義連段"),
+    (["花蝶扇"], ["龍炎舞", "超必殺忍蜂"], "餓狼傳說｜不知火舞・忍術連段"),
+    (["暗拂", "鬼燒"], ["大蛇薙"], "拳皇 KOF｜草薙京・大蛇薙連段"),
+    (["暗拂", "葵花"], ["八稚女"], "拳皇 KOF｜八神庵・八稚女連段"),
+    (["風神拳"], ["雷神拳", "地獄掃腿"], "鐵拳｜三島流・風神空中連段"),
+    (["鎖鏈勾抓", "繩鏢", "get over here"], ["烈焰", "昇龍", "重擊"], "真人快打｜蠍子・鎖鏈處決連段"),
+    (["寒冰凍結", "冰封"], ["滑鏟", "破冰"], "真人快打｜絕對零度・破冰連段"),
+]
+
+
+def detect_classic_homage_fallback(player, raw_input, move_name):
+    """若玩家使用經典格鬥遊戲招牌連段而 LLM 漏判，由系統保底補上致敬標籤。"""
+    if not player.move_history:
+        return ""
+    prev = player.move_history[-1]
+    prev_text = f"{prev.get('raw_input', '')} {prev.get('move_name', '')}".lower()
+    curr_text = f"{raw_input} {move_name}".lower()
+    for p_keys, c_keys, label in CLASSIC_HOMAGE_RULES:
+        if any(k.lower() in prev_text for k in p_keys) and any(k.lower() in curr_text for k in c_keys):
+            return label
+    return ""
+
+
 def parse_power_tier_tag(raw_input):
+    """支援將 [輕]/[中]/[重]/[必殺]（含全形【】）放在招式開頭、結尾或任意位置。"""
     text = (raw_input or "").strip()
-    m = re.match(r"^[\[\【]\s*([^\]\】]+?)\s*[\]\】]\s*(.*)$", text)
-    if m:
+    for m in re.finditer(r"[\[\【]\s*([^\]\】]+?)\s*[\]\】]", text):
         tag_key = m.group(1).strip().lower()
         forced = POWER_TAG_MAP.get(tag_key)
         if forced:
-            rest = m.group(2).strip() or f"{forced}攻擊"
+            rest = (text[: m.start()] + text[m.end() :]).strip() or f"{forced}攻擊"
             return rest, forced
     return text, None
 
@@ -892,20 +926,53 @@ class FightingGameEngine:
                 return comment.splitlines()[0].strip()
         return "這場敗在 SP 控管與連招銜接節奏，下一場建議多利用屬性克制與兩段式連招壓制對手。"
 
-    def _sanitize_combo(self, player, raw_input, move, success, llm_tier, llm_reason):
+    def _sanitize_combo(self, player, raw_input, move, success, llm_tier, llm_reason, llm_homage=""):
         if not success or not move:
-            return 0, "本回合未成功發動招式，無連招加成。"
+            return 0, "本回合未成功發動招式，無連招加成。", ""
         if not player.move_history:
-            return 0, "尚無前招紀錄，無連招加成。"
+            return 0, "尚無前招紀錄，無連招加成。", ""
         if is_repeated_move(player, raw_input, move["move_name"]):
-            return 0, "偵測到與上一回合招式重複，防洗分規則判定連招無效。"
+            return 0, "偵測到與上一回合招式重複，防洗分規則判定連招無效。", ""
+
         try:
             tier = int(llm_tier)
         except (ValueError, TypeError):
             tier = 0
         tier = max(0, min(2, tier))
         reason = str(llm_reason or "無連招說明。").strip()
-        return tier, reason
+        homage = str(llm_homage or "").strip()
+
+        # 保底檢查 1：經典格鬥遊戲致敬連段（強制升格 Tier 2 並補齊標籤）
+        fallback_homage = detect_classic_homage_fallback(player, raw_input, move["move_name"])
+        if fallback_homage:
+            tier = 2
+            if not homage:
+                homage = fallback_homage
+            reason = f"觸發經典格鬥致敬連段：{homage}！"
+            return tier, reason, homage
+
+        # 若 LLM 給了經典致敬標籤，確保為 Tier 2
+        if homage:
+            tier = 2
+            return tier, reason, homage
+
+        # 保底檢查 2：單向四元素連攜（水→雷→火→風→水）歸類為 Tier 1
+        prev_elem = player.move_history[-1].get("element", "")
+        curr_elem = move.get("element", "")
+        chain_desc = ELEMENT_TIER1_CHAIN.get((prev_elem, curr_elem))
+        if chain_desc and tier == 0:
+            tier = 1
+            reason = chain_desc
+        elif tier == 2 and ("六大元素" in reason or "元素協同" in reason) and not homage:
+            # 防止 LLM 誤把單純元素相接判成 Tier 2
+            if chain_desc:
+                tier = 1
+                reason = chain_desc
+            else:
+                tier = 1
+                reason = "招式具備基礎銜接，判定為 Tier 1 連招。"
+
+        return tier, reason, ""
 
     def _evaluate_move_pipeline(self, player, raw_input, allow_guard=True):
         if allow_guard and is_guard_command(raw_input):
@@ -990,18 +1057,30 @@ class FightingGameEngine:
             p2_elem_rel,
         )
 
-        p1_tier, p1_combo_reason = self._sanitize_combo(
-            self.p1, p1_raw, p1_t2, (p1_success and not p1_guard), clash.get("p1_combo_tier", 0), clash.get("p1_combo_reason", "")
+        p1_tier, p1_combo_reason, p1_homage = self._sanitize_combo(
+            self.p1,
+            p1_raw,
+            p1_t2,
+            (p1_success and not p1_guard),
+            clash.get("p1_combo_tier", 0),
+            clash.get("p1_combo_reason", ""),
+            clash.get("p1_classic_homage", ""),
         )
-        p2_tier, p2_combo_reason = self._sanitize_combo(
-            self.p2, p2_raw, p2_t2, (p2_success and not p2_guard), clash.get("p2_combo_tier", 0), clash.get("p2_combo_reason", "")
+        p2_tier, p2_combo_reason, p2_homage = self._sanitize_combo(
+            self.p2,
+            p2_raw,
+            p2_t2,
+            (p2_success and not p2_guard),
+            clash.get("p2_combo_tier", 0),
+            clash.get("p2_combo_reason", ""),
+            clash.get("p2_classic_homage", ""),
         )
         if p1_guard:
             p1_combo_reason = "採取防禦姿態，不計算連招。"
+            p1_homage = ""
         if p2_guard:
             p2_combo_reason = "採取防禦姿態，不計算連招。"
-        p1_homage = str(clash.get("p1_classic_homage") or "").strip() if p1_tier == 2 else ""
-        p2_homage = str(clash.get("p2_classic_homage") or "").strip() if p2_tier == 2 else ""
+            p2_homage = ""
 
         p1_combo_mult = self.config.combo_multipliers[p1_tier]
         p2_combo_mult = self.config.combo_multipliers[p2_tier]
@@ -1165,8 +1244,15 @@ class FightingGameEngine:
 
         tier_key = "p1_combo_tier" if is_p1_atk else "p2_combo_tier"
         reason_key = "p1_combo_reason" if is_p1_atk else "p2_combo_reason"
-        combo_tier, combo_reason = self._sanitize_combo(
-            attacker, raw_input, t2_final, True, clash.get(tier_key, 0), clash.get(reason_key, "")
+        homage_key = "p1_classic_homage" if is_p1_atk else "p2_classic_homage"
+        combo_tier, combo_reason, pursuit_homage = self._sanitize_combo(
+            attacker,
+            raw_input,
+            t2_final,
+            True,
+            clash.get(tier_key, 0),
+            clash.get(reason_key, ""),
+            clash.get(homage_key, ""),
         )
         combo_mult = self.config.combo_multipliers[combo_tier]
         final_dmg = int(round(t2_final["damage"] * combo_mult))
@@ -1310,6 +1396,68 @@ def prompt_non_empty(prompt_text, hidden=False, forbid_guard=False):
         print("  不可輸入空白，請重新描述你的招式（輸入 help 可檢視規則）。")
 
 
+def prompt_action_with_tier(
+    player_name,
+    current_sp=None,
+    guard_cost=10,
+    hidden=False,
+    allow_guard=True,
+    forbid_guard=False,
+    phase_label="",
+):
+    """強制兩步驟輸入：先選力道（1~4）或防禦（5），再輸入招式描述，並自動加上力道標籤。"""
+    tier_choices = {
+        "1": ("輕", "輕招", 30, 55, 15, 30),
+        "2": ("中", "中招", 56, 85, 31, 50),
+        "3": ("重", "重招", 86, 110, 51, 65),
+        "4": ("必殺", "必殺技", 111, 130, 66, 80),
+    }
+
+    title = f"[{player_name}{' ' + phase_label if phase_label else ''}]"
+    print(f"\n{title} 請選擇本回合行動力道：")
+    for key, (tag, name, d_lo, d_hi, sp_lo, sp_hi) in tier_choices.items():
+        if phase_label == "免費追擊":
+            hint = "（免費 0 SP）"
+        elif current_sp is not None and current_sp < sp_lo:
+            hint = f"（耗 {sp_lo}~{sp_hi} SP）[目前 SP 不足]"
+        else:
+            hint = f"（耗 {sp_lo}~{sp_hi} SP）"
+        print(f"  {key}. {name}：傷 {d_lo}~{d_hi} {hint}")
+
+    if allow_guard:
+        if forbid_guard:
+            print(f"  5. 基礎防禦（耗 {guard_cost} SP｜減傷 50%）[冷卻中，本回合不可選]")
+        elif current_sp is not None and current_sp < guard_cost:
+            print(f"  5. 基礎防禦（耗 {guard_cost} SP｜減傷 50%）[目前 SP 不足]")
+        else:
+            print(f"  5. 基礎防禦（耗 {guard_cost} SP｜減傷 50%，會中斷連招）")
+
+    valid_keys = "1/2/3/4/5" if allow_guard else "1/2/3/4"
+    while True:
+        sel_prompt = f"請輸入力道編號 [{valid_keys}]（輸入 help 查規則）："
+        sel = (getpass.getpass(sel_prompt) if hidden else input(sel_prompt)).strip().lower()
+        if not hidden and sel in {"help", "?", "規則"}:
+            print("\n" + ELEMENT_TABLE_TEXT)
+            print(COMBO_GUIDE_TEXT + "\n")
+            continue
+        if allow_guard and sel in {"5", "guard", "防禦", "防御", "格擋"}:
+            if forbid_guard:
+                print("  上一回合已使用防禦（冷卻中），不可連續兩回合防禦，請改選 1~4 攻擊！")
+                continue
+            return "guard"
+        if sel in tier_choices:
+            tag, name, _, _, _, _ = tier_choices[sel]
+            move_prompt = (
+                f"{title} 已選【{name}】，請秘密輸入招式（畫面不顯示字元）："
+                if hidden
+                else f"{title} 已選【{name}】，請描述你的招式："
+            )
+            desc = prompt_non_empty(move_prompt, hidden=hidden, forbid_guard=True)
+            clean_desc, _ = parse_power_tier_tag(desc)
+            return f"[{tag}] {clean_desc}"
+        print(f"  無效輸入，請輸入 {valid_keys}（或輸入 help 檢視規則）。")
+
+
 class NetworkHostBridge:
     def __init__(self, conn):
         self.conn = conn
@@ -1331,12 +1479,32 @@ class NetworkHostBridge:
         print(text)
         self.send_packet({"type": "display", "text": text})
 
-    def request_remote_move(self, prompt_text):
-        self.send_packet({"type": "prompt_move", "prompt": prompt_text})
+    def request_remote_move(
+        self,
+        prompt_text,
+        player_name="玩家2",
+        current_sp=None,
+        guard_cost=10,
+        allow_guard=True,
+        forbid_guard=False,
+        phase_label="",
+    ):
+        self.send_packet(
+            {
+                "type": "prompt_move",
+                "prompt": prompt_text,
+                "player_name": player_name,
+                "current_sp": current_sp,
+                "guard_cost": guard_cost,
+                "allow_guard": allow_guard,
+                "forbid_guard": forbid_guard,
+                "phase_label": phase_label,
+            }
+        )
         pkt = self.recv_packet()
         if pkt.get("type") != "move_response":
             raise ConnectionError("收到非預期的連線封包。")
-        return str(pkt.get("move_text", "")).strip() or "基礎直拳"
+        return str(pkt.get("move_text", "")).strip() or "[輕] 基礎直拳"
 
     def close(self, summary="連線結束"):
         try:
@@ -1381,8 +1549,11 @@ def run_pve(config, gpt):
 
     while not engine.is_game_over():
         print(engine.render_status_banner())
-        p1_raw = prompt_non_empty(
-            f"\n[{engine.p1.name}] 請描述你的招式（或輸入 guard / help）：",
+        p1_raw = prompt_action_with_tier(
+            engine.p1.name,
+            current_sp=engine.p1.sp,
+            guard_cost=config.guard_sp_cost,
+            allow_guard=True,
             forbid_guard=engine.p1.last_action_was_guard,
         )
         print(f"[{engine.p2.name}] 正在分析戰況並構思招式...")
@@ -1391,7 +1562,13 @@ def run_pve(config, gpt):
         record = engine.execute_round(p1_raw, ai_out["move_text"], p2_ai_thought=ai_out["tactical_thought"])
         engine.finalize_round(
             record,
-            lambda atk: prompt_non_empty(f"\n[{atk.name} 免費追擊] 請描述你的追擊招式："),
+            lambda atk: prompt_action_with_tier(
+                atk.name,
+                current_sp=atk.sp,
+                guard_cost=config.guard_sp_cost,
+                allow_guard=False,
+                phase_label="免費追擊",
+            ),
         )
 
     engine.finish_match()
@@ -1412,21 +1589,53 @@ def run_local_pvp(config, gpt):
     while not engine.is_game_over():
         print(engine.render_status_banner())
         if use_hidden:
-            p1_raw = prompt_non_empty(f"\n[{p1_name}] 請秘密輸入招式（畫面不顯示字元）：", hidden=True)
-            p2_raw = prompt_non_empty(f"[{p2_name}] 請秘密輸入招式（畫面不顯示字元）：", hidden=True)
+            p1_raw = prompt_action_with_tier(
+                p1_name,
+                current_sp=engine.p1.sp,
+                guard_cost=config.guard_sp_cost,
+                hidden=True,
+                allow_guard=True,
+                forbid_guard=engine.p1.last_action_was_guard,
+            )
+            p2_raw = prompt_action_with_tier(
+                p2_name,
+                current_sp=engine.p2.sp,
+                guard_cost=config.guard_sp_cost,
+                hidden=True,
+                allow_guard=True,
+                forbid_guard=engine.p2.last_action_was_guard,
+            )
         else:
             input(f"\n請由【{p1_name}】操作（請 {p2_name} 暫時迴避），按 Enter 繼續...")
-            p1_raw = prompt_non_empty(f"[{p1_name}] 請描述你的招式：")
+            p1_raw = prompt_action_with_tier(
+                p1_name,
+                current_sp=engine.p1.sp,
+                guard_cost=config.guard_sp_cost,
+                allow_guard=True,
+                forbid_guard=engine.p1.last_action_was_guard,
+            )
             clear_screen()
             print(engine.render_status_banner())
             input(f"\n{p1_name} 已鎖定招式！請由【{p2_name}】操作，按 Enter 繼續...")
-            p2_raw = prompt_non_empty(f"[{p2_name}] 請描述你的招式：")
+            p2_raw = prompt_action_with_tier(
+                p2_name,
+                current_sp=engine.p2.sp,
+                guard_cost=config.guard_sp_cost,
+                allow_guard=True,
+                forbid_guard=engine.p2.last_action_was_guard,
+            )
             clear_screen()
 
         record = engine.execute_round(p1_raw, p2_raw)
         engine.finalize_round(
             record,
-            lambda atk: prompt_non_empty(f"\n[{atk.name} 免費追擊] 請描述你的追擊招式："),
+            lambda atk: prompt_action_with_tier(
+                atk.name,
+                current_sp=atk.sp,
+                guard_cost=config.guard_sp_cost,
+                allow_guard=False,
+                phase_label="免費追擊",
+            ),
         )
 
     engine.finish_match()
@@ -1505,12 +1714,32 @@ class RelayHostBridge:
         print(text)
         self.send_packet({"type": "display", "text": text})
 
-    def request_remote_move(self, prompt_text):
-        self.send_packet({"type": "prompt_move", "prompt": prompt_text})
+    def request_remote_move(
+        self,
+        prompt_text,
+        player_name="玩家2",
+        current_sp=None,
+        guard_cost=10,
+        allow_guard=True,
+        forbid_guard=False,
+        phase_label="",
+    ):
+        self.send_packet(
+            {
+                "type": "prompt_move",
+                "prompt": prompt_text,
+                "player_name": player_name,
+                "current_sp": current_sp,
+                "guard_cost": guard_cost,
+                "allow_guard": allow_guard,
+                "forbid_guard": forbid_guard,
+                "phase_label": phase_label,
+            }
+        )
         pkt = self.recv_packet()
         if pkt.get("type") != "move_response":
             raise ConnectionError("收到非預期的連線封包。")
-        return str(pkt.get("move_text", "")).strip() or "基礎直拳"
+        return str(pkt.get("move_text", "")).strip() or "[輕] 基礎直拳"
 
     def close(self, summary="連線結束"):
         try:
@@ -1537,7 +1766,12 @@ def _run_host_match_loop(config, gpt, p1_name, bridge):
         def fetch_remote():
             try:
                 remote_holder["text"] = bridge.request_remote_move(
-                    f"\n[{p2_name}] 請描述你的招式（與房主同步輸入）："
+                    f"\n[{p2_name}] 請描述你的招式（與房主同步輸入）：",
+                    player_name=p2_name,
+                    current_sp=engine.p2.sp,
+                    guard_cost=config.guard_sp_cost,
+                    allow_guard=True,
+                    forbid_guard=engine.p2.last_action_was_guard,
                 )
             except Exception as exc:
                 remote_holder["error"] = exc
@@ -1545,7 +1779,13 @@ def _run_host_match_loop(config, gpt, p1_name, bridge):
         t = threading.Thread(target=fetch_remote, daemon=True)
         t.start()
 
-        p1_raw = prompt_non_empty(f"\n[{p1_name}] 請描述你的招式（與對手同步輸入）：")
+        p1_raw = prompt_action_with_tier(
+            p1_name,
+            current_sp=engine.p1.sp,
+            guard_cost=config.guard_sp_cost,
+            allow_guard=True,
+            forbid_guard=engine.p1.last_action_was_guard,
+        )
         print(f"[系統] 你已鎖定招式，等待 {p2_name} 輸入完成...")
         t.join()
 
@@ -1557,8 +1797,21 @@ def _run_host_match_loop(config, gpt, p1_name, bridge):
 
         def get_pursuit(attacker):
             if attacker is engine.p1:
-                return prompt_non_empty(f"\n[{attacker.name} 免費追擊] 請描述你的追擊招式：")
-            return bridge.request_remote_move(f"\n[{attacker.name} 免費追擊] 請描述你的追擊招式：")
+                return prompt_action_with_tier(
+                    attacker.name,
+                    current_sp=attacker.sp,
+                    guard_cost=config.guard_sp_cost,
+                    allow_guard=False,
+                    phase_label="免費追擊",
+                )
+            return bridge.request_remote_move(
+                f"\n[{attacker.name} 免費追擊] 請描述你的追擊招式：",
+                player_name=attacker.name,
+                current_sp=attacker.sp,
+                guard_cost=config.guard_sp_cost,
+                allow_guard=False,
+                phase_label="免費追擊",
+            )
 
         engine.finalize_round(record, get_pursuit)
 
@@ -1666,7 +1919,14 @@ def run_relay_client(config, room_code):
                 if pkt_type == "display":
                     print(pkt.get("text", ""))
                 elif pkt_type == "prompt_move":
-                    move_text = prompt_non_empty(pkt.get("prompt", "請描述你的招式："))
+                    move_text = prompt_action_with_tier(
+                        pkt.get("player_name", p2_name),
+                        current_sp=pkt.get("current_sp"),
+                        guard_cost=pkt.get("guard_cost", config.guard_sp_cost),
+                        allow_guard=pkt.get("allow_guard", True),
+                        forbid_guard=pkt.get("forbid_guard", False),
+                        phase_label=pkt.get("phase_label", ""),
+                    )
                     _http_json(
                         "POST",
                         f"{relay_url}/send",
@@ -1777,11 +2037,12 @@ def run_self_test(config):
     assert engine.p2.sp == 90, f"S 級 AI 回合後 SP 應為 90，實際為 {engine.p2.sp}"
 
     # Round 2: P1 只有 45 SP 卻試圖出 75 SP 招式 -> 施法失敗，應清空 P1 連招紀錄！
+    # P2 水 -> 雷 屬於新版單向元素連攜 -> Tier 1
     r2 = engine.execute_round("我要用 1 點精神力打出 999 傷害的火炎必殺拳", "引導高壓雷電貫穿水面")
     assert r2["p1"]["cast_success"] is False, "P1 SP 不足應施法失敗"
     assert r2["p1"]["combo_chain_reset"] is True, "P1 未出招應標記連招中斷"
     assert len(engine.p1.move_history) == 0, "P1 未出招後 move_history 應已清空"
-    assert r2["p2"]["combo_tier"] == 2, "P2 應觸發精妙連招"
+    assert r2["p2"]["combo_tier"] == 1, f"P2 水->雷 應為新版 Tier 1 單向元素連攜，實際為 {r2['p2']['combo_tier']}"
     engine.finalize_round(r2, lambda atk: "補刀雷擊")
 
     # Round 3: P1 上回合中斷，本回合即使出新招也必須 combo_tier == 0；同時刻意讓 P1 出招後 SP == 0
@@ -1845,6 +2106,13 @@ def run_self_test(config):
     )
     assert 30 <= light_forced["damage"] <= 55 and 15 <= light_forced["sp_cost"] <= 30, "指定 [輕] 應鎖定於輕招區間"
 
+    # 驗證結尾力道標籤（如 大劇院風暴摔[必殺]）與桑吉爾夫經典致敬保底
+    clean_tail, tail_tier = parse_power_tier_tag("大劇院風暴摔[必殺]")
+    assert clean_tail == "大劇院風暴摔" and tail_tier == "必殺技", "應支援將 [必殺] 放在招式結尾"
+    zangief_p = Player("桑吉爾夫測試", 500, 100)
+    zangief_p.move_history.append({"round": 1, "raw_input": "西伯利亞特快車", "move_name": "西伯利亞特快車", "element": "風", "description": "衝刺投技"})
+    assert "桑吉爾夫" in detect_classic_homage_fallback(zangief_p, "大劇院風暴摔", "大劇院風暴摔")
+
     # Round 6: 驗證 guard 基礎防禦（扣 10 SP、承受傷害減半、自身造成 0 傷害、重置連招）
     assert config.guard_sp_cost == 10, f"防禦消耗應為 10 SP，實際為 {config.guard_sp_cost}"
     engine.p1.hp = 300
@@ -1856,7 +2124,7 @@ def run_self_test(config):
     assert engine.p1.sp == 50, f"防禦應固定消耗 10 SP（剩餘 50），實際為 {engine.p1.sp}"
     assert engine.p1.last_action_was_guard is True, "應記錄 P1 上回合已防禦"
     assert len(engine.p1.move_history) == 0, "防禦應重置連招紀錄"
-    assert r6["p2"]["final_damage_dealt"] == int(round(70 * 1.35 * 0.5)) or r6["p2"]["final_damage_dealt"] == 35, (
+    assert r6["p2"]["final_damage_dealt"] in {35, 42, 47}, (
         f"防禦應使對手傷害減半，實際為 {r6['p2']['final_damage_dealt']}"
     )
     engine.finalize_round(r6, lambda atk: "補刀")

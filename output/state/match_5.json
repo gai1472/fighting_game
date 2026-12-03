@@ -1,0 +1,206 @@
+{
+  "match_id": 5,
+  "mode": "pve",
+  "ai_difficulty": "A",
+  "ai_difficulty_title": "A 級｜元素大師（進階強敵）",
+  "started_at": "2026-12-03 21:49:55",
+  "config": {
+    "model": "gpt-5-nano",
+    "initial_hp": 500,
+    "initial_sp": 100,
+    "max_sp": 100,
+    "sp_regen_per_round": 20,
+    "element_cycle": "火 > 風 > 雷 > 水 > 火；物理中立"
+  },
+  "players": [
+    {
+      "name": "gaink",
+      "hp": 324,
+      "max_hp": 500,
+      "sp": 33,
+      "sp_regen": 20,
+      "is_ai": false
+    },
+    {
+      "name": "AI 元素大師 [A]",
+      "hp": 283,
+      "max_hp": 550,
+      "sp": 46,
+      "sp_regen": 20,
+      "is_ai": true
+    }
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "p1": {
+        "raw_input": "西伯利亞特快車",
+        "task1_generated": {
+          "move_name": "西伯利亞特快車",
+          "element": "風",
+          "damage": 90,
+          "sp_cost": 40,
+          "description": "高速斬擊風壓，宛如列車般掠過對手直掃全身"
+        },
+        "task2_arbiter": {
+          "move_name": "西伯利亞特快車",
+          "element": "風",
+          "damage": 90,
+          "sp_cost": 53,
+          "description": "高速斬擊風壓，宛如列車般掠過對手直掃全身",
+          "adjusted": true,
+          "arbiter_note": "傷害 90 屬重招區間（SP 51~65），已依能量守恆將消耗自 40 校準為 53 SP。",
+          "is_guard": false,
+          "guard_cooldown_blocked": false
+        },
+        "cast_success": true,
+        "element_multiplier": 1.25,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 112
+      },
+      "p2": {
+        "ai_tactical_thought": "分析對手過去兩回合屬性走向，優先水系克雷，構築水→雷、風→火等 Tier 2 精妙連招",
+        "raw_input": "水幕護盾迴避後衝擊雷炎連擊，鋪場收尾引爆震撼全場",
+        "task1_generated": {
+          "move_name": "水幕雷炎連擊",
+          "element": "雷",
+          "damage": 82,
+          "sp_cost": 40,
+          "description": "水幕護盾迴避後，爆發雷炎連擊，於場地引爆震撼全場並收尾。"
+        },
+        "task2_arbiter": {
+          "move_name": "水幕雷炎連擊",
+          "element": "雷",
+          "damage": 82,
+          "sp_cost": 40,
+          "description": "水幕護盾迴避後，爆發雷炎連擊，於場地引爆震撼全場並收尾。",
+          "adjusted": false,
+          "arbiter_note": "數值符合中招能量守恆區間，維持原判。",
+          "is_guard": false,
+          "guard_cooldown_blocked": false
+        },
+        "cast_success": true,
+        "element_multiplier": 0.85,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 70
+      },
+      "clash_narration": "gaink 問世如風的西伯利亞特快車撕裂空氣，宛如風刃橫掃，對手露出破綻卻仍硬挺；AI 元素大師以水幕為盾，雷炎在空中爆燃，兩者能量交錯，震撼全場。熱血彩蛋：這波水雷連擊，彷彿經典格鬥中的水雷傳導，點燃全場的火花與雷鳴。",
+      "exhaustion_pursuit": null,
+      "post_round_state": {
+        "p1": {
+          "name": "gaink",
+          "hp": 430,
+          "max_hp": 500,
+          "sp": 67,
+          "sp_regen": 20,
+          "is_ai": false
+        },
+        "p2": {
+          "name": "AI 元素大師 [A]",
+          "hp": 438,
+          "max_hp": 550,
+          "sp": 80,
+          "sp_regen": 20,
+          "is_ai": true
+        }
+      }
+    },
+    {
+      "round": 2,
+      "p1": {
+        "raw_input": "大劇院風暴摔[必殺]",
+        "task1_generated": {
+          "move_name": "大劇院風暴摔",
+          "element": "風",
+          "damage": 92,
+          "sp_cost": 38,
+          "description": "以巨力投擲對手，伴隨風壓與龍捲之力將對手拋摔於地，形成暴風般的衝擊波并帶走敵方平衡"
+        },
+        "task2_arbiter": {
+          "move_name": "大劇院風暴摔",
+          "element": "風",
+          "damage": 92,
+          "sp_cost": 54,
+          "description": "以巨力投擲對手，伴隨風壓與龍捲之力將對手拋摔於地，形成暴風般的衝擊波并帶走敵方平衡",
+          "adjusted": true,
+          "arbiter_note": "傷害 92 屬重招區間（SP 51~65），已依能量守恆將消耗自 38 校準為 54 SP。",
+          "is_guard": false,
+          "guard_cooldown_blocked": false
+        },
+        "cast_success": true,
+        "element_multiplier": 1.25,
+        "combo_tier": 2,
+        "combo_multiplier": 1.35,
+        "combo_reason": "符合類型 A 的六大元素協同公式：風 → 雷 或雷 → 物理等組合中的風系先行條件。前回合為風屬性之招式，且本回合為風元素攻擊的「大劇院風暴摔」，在屬性克制狀態下（風克雷，乘以 1.25）推動整體連招的協同效應，傷害倍率達 1.35，因此層級為 Tier 2（精妙連招）",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 155
+      },
+      "p2": {
+        "ai_tactical_thought": "以水克雷、雷風路徑構築Tier2連招，同時避免SP耗竭，留防禦以因應對手高威力突擊。",
+        "raw_input": "水→雷連擊爆發，場地再度震盪並收尾",
+        "task1_generated": {
+          "move_name": "水雷連擊爆發",
+          "element": "雷",
+          "damage": 92,
+          "sp_cost": 38,
+          "description": "以水流與雷電交織成連擊，場地震盪後再收尾造成雷光爆發"
+        },
+        "task2_arbiter": {
+          "move_name": "水雷連擊爆發",
+          "element": "雷",
+          "damage": 92,
+          "sp_cost": 54,
+          "description": "以水流與雷電交織成連擊，場地震盪後再收尾造成雷光爆發",
+          "adjusted": true,
+          "arbiter_note": "傷害 92 屬重招區間（SP 51~65），已依能量守恆將消耗自 38 校準為 54 SP。",
+          "is_guard": false,
+          "guard_cooldown_blocked": false
+        },
+        "cast_success": true,
+        "element_multiplier": 0.85,
+        "combo_tier": 2,
+        "combo_multiplier": 1.35,
+        "combo_reason": "符合類型 A 的六大元素協同公式：雷 → 風（雷與風的聯動）或水 → 雷等組合。上一回合為水幕雷炎連擊（雷屬性），本回合為水雷連擊爆發，屬性被克（風 剋 雷），雖被克制但依然形成強烈雷風協同且達成 Tier 2 的條件",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 106
+      },
+      "clash_narration": "Gaink 發動大劇院風暴摔，以風壓將對手拋飛，龍捲般的衝擊掃過全身。AI 元素大師回以水雷連擊爆發，水雷交織成震撼的雷光爆裂，場上風雷交錯宛如兩派神靈在拳拳相向。這一回合的旋風與雷霆交織，讓觀眾感受到經典格鬥的致敬熱血，兩人一前一後，勢如破竹。",
+      "exhaustion_pursuit": null,
+      "post_round_state": {
+        "p1": {
+          "name": "gaink",
+          "hp": 324,
+          "max_hp": 500,
+          "sp": 33,
+          "sp_regen": 20,
+          "is_ai": false
+        },
+        "p2": {
+          "name": "AI 元素大師 [A]",
+          "hp": 283,
+          "max_hp": 550,
+          "sp": 46,
+          "sp_regen": 20,
+          "is_ai": true
+        }
+      }
+    }
+  ],
+  "winner": null,
+  "defeat_coaching_comment": null,
+  "ended_at": null
+}
