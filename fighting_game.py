@@ -684,7 +684,18 @@ def format_bar(current, maximum, width=20):
 
 
 class FightingGameEngine:
-    def __init__(self, config, gpt, mode, p1_name, p2_name, io_bridge=None, ai_difficulty_key=None):
+    def __init__(
+        self,
+        config,
+        gpt,
+        mode,
+        p1_name,
+        p2_name,
+        io_bridge=None,
+        ai_difficulty_key=None,
+        p1_stats=None,
+        p2_stats=None,
+    ):
         self.config = config
         self.gpt = gpt
         self.mode = mode
@@ -695,13 +706,11 @@ class FightingGameEngine:
             else None
         )
 
-        self.p1 = Player(
-            p1_name,
-            config.initial_hp,
-            config.initial_sp,
-            sp_regen=config.sp_regen_per_round,
-            is_ai=False,
-        )
+        p1_hp = int((p1_stats or {}).get("hp", config.initial_hp))
+        p1_sp = int((p1_stats or {}).get("sp", config.initial_sp))
+        p1_regen = int((p1_stats or {}).get("sp_regen", config.sp_regen_per_round))
+        self.p1 = Player(p1_name, p1_hp, p1_sp, sp_regen=p1_regen, is_ai=False)
+
         if self.ai_diff_cfg:
             self.p2 = Player(
                 p2_name or self.ai_diff_cfg["ai_name"],
@@ -711,11 +720,14 @@ class FightingGameEngine:
                 is_ai=(mode == "pve"),
             )
         else:
+            p2_hp = int((p2_stats or {}).get("hp", config.initial_hp))
+            p2_sp = int((p2_stats or {}).get("sp", config.initial_sp))
+            p2_regen = int((p2_stats or {}).get("sp_regen", config.sp_regen_per_round))
             self.p2 = Player(
                 p2_name,
-                config.initial_hp,
-                config.initial_sp,
-                sp_regen=config.sp_regen_per_round,
+                p2_hp,
+                p2_sp,
+                sp_regen=p2_regen,
                 is_ai=(mode == "pve"),
             )
         self.io = io_bridge
@@ -841,7 +853,7 @@ class FightingGameEngine:
             p2_elem_relation=p2_elem_rel,
             rag_combo_hint=rag_combo_hint,
         )
-        parsed, _ = self.gpt.run_json(prompt, out_tokens=750, reasoning_effort="low")
+        parsed, _ = self.gpt.run_json(prompt, out_tokens=1400, reasoning_effort="low")
         if not parsed:
             parsed = {
                 "p1_combo_tier": 0,
@@ -1701,17 +1713,73 @@ def run_pve(config, gpt):
     engine.finish_match()
 
 
+def _prompt_int_range(prompt_text, default_val, min_val, max_val):
+    while True:
+        raw = input(prompt_text).strip()
+        if not raw:
+            return default_val
+        if raw.isdigit():
+            val = int(raw)
+            if min_val <= val <= max_val:
+                return val
+        print(f"  請輸入 {min_val} 到 {max_val} 之間的整數（或直接按 Enter 使用預設值 {default_val}）。")
+
+
+def prompt_pvp_handicap_settings(config, p1_name, p2_name):
+    """由房主選擇是否針對兩位玩家分別自訂 HP、初始 SP 與每回合 SP 回復（讓分系統）。"""
+    ans = (
+        input(
+            f"\n是否要分別自訂 {p1_name} 與 {p2_name} 的數值（血量 / SP / 回復，適合強弱讓分）？[y/N]（預設 N）："
+        )
+        .strip()
+        .lower()
+    )
+    if ans != "y":
+        return None, None
+
+    print("\n--- 自訂雙人個別數值（直接按 Enter 沿用標準預設值） ---")
+    print(f"【{p1_name}】設定：")
+    p1_stats = {
+        "hp": _prompt_int_range(f"  初始 HP（100~2000，預設 {config.initial_hp}）：", config.initial_hp, 100, 2000),
+        "sp": _prompt_int_range(f"  初始 SP（0~{config.max_sp}，預設 {config.initial_sp}）：", config.initial_sp, 0, config.max_sp),
+        "sp_regen": _prompt_int_range(
+            f"  每回合 SP 回復（5~50，預設 {config.sp_regen_per_round}）：", config.sp_regen_per_round, 5, 50
+        ),
+    }
+    print(f"【{p2_name}】設定：")
+    p2_stats = {
+        "hp": _prompt_int_range(f"  初始 HP（100~2000，預設 {config.initial_hp}）：", config.initial_hp, 100, 2000),
+        "sp": _prompt_int_range(f"  初始 SP（0~{config.max_sp}，預設 {config.initial_sp}）：", config.initial_sp, 0, config.max_sp),
+        "sp_regen": _prompt_int_range(
+            f"  每回合 SP 回復（5~50，預設 {config.sp_regen_per_round}）：", config.sp_regen_per_round, 5, 50
+        ),
+    }
+    return p1_stats, p2_stats
+
+
 def run_local_pvp(config, gpt):
     p1_name = input("請輸入玩家 1 名稱（預設：玩家1）：").strip() or "玩家1"
     p2_name = input("請輸入玩家 2 名稱（預設：玩家2）：").strip() or "玩家2"
+    p1_stats, p2_stats = prompt_pvp_handicap_settings(config, p1_name, p2_name)
     print("\n請選擇盲出輸入方式：")
     print("  1. 清屏模式（推薦中文輸入：玩家 1 輸入完自動清屏，再換玩家 2 輸入）")
     print("  2. 隱藏字元模式（輸入時不顯示文字）")
     hide_choice = input("請選擇 [1/2]（預設 1）：").strip() or "1"
     use_hidden = hide_choice == "2"
 
-    engine = FightingGameEngine(config, gpt, "local_pvp", p1_name, p2_name)
-    print(f"\n對戰開始！{p1_name} vs {p2_name}")
+    engine = FightingGameEngine(
+        config,
+        gpt,
+        "local_pvp",
+        p1_name,
+        p2_name,
+        p1_stats=p1_stats,
+        p2_stats=p2_stats,
+    )
+    print(
+        f"\n對戰開始！{p1_name}（{engine.p1.max_hp} HP / {engine.p1.sp} SP / +{engine.p1.sp_regen} SP）"
+        f" vs {p2_name}（{engine.p2.max_hp} HP / {engine.p2.sp} SP / +{engine.p2.sp_regen} SP）"
+    )
 
     while not engine.is_game_over():
         print(engine.render_status_banner())
@@ -1893,8 +1961,21 @@ class RelayHostBridge:
 def _run_host_match_loop(config, gpt, p1_name, bridge):
     join_pkt = bridge.recv_packet()
     p2_name = str(join_pkt.get("name", "玩家2")).strip() or "玩家2"
-    engine = FightingGameEngine(config, gpt, "network_pvp", p1_name, p2_name, io_bridge=bridge)
-    bridge.broadcast(f"\n連線對戰開始！{p1_name} (Host) vs {p2_name} (Client)")
+    p1_stats, p2_stats = prompt_pvp_handicap_settings(config, p1_name, p2_name)
+    engine = FightingGameEngine(
+        config,
+        gpt,
+        "network_pvp",
+        p1_name,
+        p2_name,
+        io_bridge=bridge,
+        p1_stats=p1_stats,
+        p2_stats=p2_stats,
+    )
+    bridge.broadcast(
+        f"\n連線對戰開始！{p1_name} (Host: {engine.p1.max_hp} HP / {engine.p1.sp} SP / +{engine.p1.sp_regen} SP)"
+        f" vs {p2_name} (Client: {engine.p2.max_hp} HP / {engine.p2.sp} SP / +{engine.p2.sp_regen} SP)"
+    )
 
     while not engine.is_game_over():
         bridge.broadcast(engine.render_status_banner())
@@ -2312,8 +2393,18 @@ def run_self_test(config):
     assert os.path.exists(engine.state_path), "應產生對戰 JSON 存檔"
     assert os.path.exists(engine.review_path), "應產生賽後戰報檔"
 
-    # 測試 PvP 勝者勝利宣言（winner_taunt）寫入存檔與戰報
-    pvp_eng = FightingGameEngine(config, gpt, "local_pvp", "勝者A", "敗者B")
+    # 測試 PvP 雙人個別自訂數值（讓分設定）與勝者勝利宣言（winner_taunt）寫入存檔與戰報
+    pvp_eng = FightingGameEngine(
+        config,
+        gpt,
+        "local_pvp",
+        "勝者A",
+        "敗者B",
+        p1_stats={"hp": 400, "sp": 80, "sp_regen": 15},
+        p2_stats={"hp": 650, "sp": 100, "sp_regen": 25},
+    )
+    assert pvp_eng.p1.max_hp == 400 and pvp_eng.p1.sp == 80 and pvp_eng.p1.sp_regen == 15
+    assert pvp_eng.p2.max_hp == 650 and pvp_eng.p2.sp == 100 and pvp_eng.p2.sp_regen == 25
     pvp_eng.p1.hp = 200
     pvp_eng.p2.hp = 0
     pvp_eng.finish_match(get_winner_taunt=lambda w, l: "下次記得算好 SP 再按必殺技喔！")
