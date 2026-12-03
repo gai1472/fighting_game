@@ -2385,6 +2385,37 @@ def run_self_test(config):
     print(f"[Self-Test] 全部測試項目通過（含規則引擎、裁判攔截、連招防洗分、枯竭追擊、存檔{extra}）！")
 
 
+def mask_api_key(key):
+    if len(key) <= 10:
+        return "*" * len(key)
+    return f"{key[:7]}...{key[-4:]}"
+
+
+def get_api_key_safe():
+    """優先讀取環境變數 OPENAI_API_KEY，手動輸入時檢查長度與顯示首尾 4 碼防止誤貼兩次。"""
+    env_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if env_key:
+        print(
+            f"[系統] 已偵測到環境變數 OPENAI_API_KEY（長度 {len(env_key)}，{mask_api_key(env_key)}）。"
+        )
+        ans = input("直接按 Enter 使用此金鑰，或輸入 n 手動輸入其他金鑰：").strip().lower()
+        if ans != "n":
+            return env_key
+
+    while True:
+        key = getpass.getpass("請輸入 OpenAI API Key（畫面不顯示字元）：").strip()
+        if not key:
+            print("  未輸入 API Key。")
+            return ""
+        print(f"  [確認] 已讀取金鑰：長度 {len(key)} 字元（{mask_api_key(key)}）")
+        if len(key) > 220 or key.count("sk-") > 1:
+            print("  [警告] 偵測到金鑰長度異常偏長或出現多個 sk-，可能不小心重複貼上兩次！")
+            retry = input("  要重新輸入嗎？[Y/n]（預設 Y）：").strip().lower() or "y"
+            if retry != "n":
+                continue
+        return key
+
+
 def main():
     configure_console_encoding()
     parser = argparse.ArgumentParser(description="Prompt Fighter - 指令式 LLM 文字格鬥遊戲")
@@ -2411,39 +2442,50 @@ def main():
     print("=" * 60)
     print(ELEMENT_TABLE_TEXT)
     print(COMBO_GUIDE_TEXT)
-    print("\n請選擇遊玩模式：")
-    print("  1. 單人對戰 AI（PvE，支援 C / B / A / S 四等級難度）")
-    print("  2. 本機雙人盲出對戰（Local PvP）")
-    print("  3. 雙機連線對戰 - 雲端房間開房（產生 4 碼代碼、穿透學校網路，需 API Key）")
-    print("  4. 雙機連線對戰 - 內網建立房間（同區域網路 / 手機熱點直連，需 API Key）")
-    print("  5. 雙機連線對戰 - 加入房間（輸入 4 碼雲端代碼或內網 IP，免 API Key）")
 
-    choice = input("\n請輸入模式編號 [1/2/3/4/5]：").strip()
-    if choice == "5":
-        run_network_client(config)
-        return
+    gpt = None
+    while True:
+        print("\n請選擇遊玩模式：")
+        print("  1. 單人對戰 AI（PvE，支援 C / B / A / S 四等級難度）")
+        print("  2. 本機雙人盲出對戰（Local PvP）")
+        print("  3. 雙機連線對戰 - 雲端房間開房（產生 4 碼代碼、穿透學校網路，需 API Key）")
+        print("  4. 雙機連線對戰 - 內網建立房間（同區域網路 / 手機熱點直連，需 API Key）")
+        print("  5. 雙機連線對戰 - 加入房間（輸入 4 碼雲端代碼或內網 IP，免 API Key）")
+        print("  0. 離開遊戲")
 
-    if choice not in {"1", "2", "3", "4"}:
-        print("無效選項，程式結束。")
-        return
+        choice = input("\n請輸入模式編號 [1/2/3/4/5/0]：").strip()
+        if choice == "0":
+            print("感謝遊玩 Prompt Fighter，再見！")
+            return
 
-    api_key = getpass.getpass("請輸入 OpenAI API Key（畫面不顯示字元）：").strip()
-    if not api_key:
-        print("未輸入 API Key，程式結束。")
-        return
+        if choice == "5":
+            run_network_client(config)
+        elif choice in {"1", "2", "3", "4"}:
+            if gpt is None:
+                api_key = get_api_key_safe()
+                if not api_key:
+                    print("未輸入 API Key，返回主選單。")
+                    continue
+                gpt = GPTClient(config.model, api_key)
 
-    gpt = GPTClient(config.model, api_key)
+            if choice == "1":
+                run_pve(config, gpt)
+            elif choice == "2":
+                run_local_pvp(config, gpt)
+            elif choice == "3":
+                run_relay_host(config, gpt)
+            elif choice == "4":
+                port_str = input(f"請輸入開啟的連線埠（預設 {config.default_port}）：").strip()
+                port = int(port_str) if port_str.isdigit() else config.default_port
+                run_network_host(config, gpt, port=port)
+        else:
+            print("無效選項，請重新輸入 0 至 5。")
+            continue
 
-    if choice == "1":
-        run_pve(config, gpt)
-    elif choice == "2":
-        run_local_pvp(config, gpt)
-    elif choice == "3":
-        run_relay_host(config, gpt)
-    elif choice == "4":
-        port_str = input(f"請輸入開啟的連線埠（預設 {config.default_port}）：").strip()
-        port = int(port_str) if port_str.isdigit() else config.default_port
-        run_network_host(config, gpt, port=port)
+        again = input("\n要返回主選單繼續下一場嗎？[Y/n]（已保留 API Key，無須重貼）：").strip().lower() or "y"
+        if again == "n":
+            print("感謝遊玩 Prompt Fighter，再見！")
+            return
 
 
 if __name__ == "__main__":
