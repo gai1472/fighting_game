@@ -177,6 +177,13 @@ class Config:
         self.pve_difficulties = data.get("pve_difficulties", {})
         self.default_port = int(data["default_port"])
         self.relay_url = str(data.get("relay_url", "")).strip().rstrip("/")
+        self.classic_combos_path = os.path.join(
+            config_dir, *data.get("classic_combos_file", ["data", "classic_combos.json"])
+        )
+        self.classic_characters = []
+        if os.path.isfile(self.classic_combos_path):
+            with open(self.classic_combos_path, "r", encoding="utf-8") as cf:
+                self.classic_characters = json.load(cf).get("characters", [])
         self.prompts_dir = os.path.join(config_dir, *data["prompts_dir"])
         self.state_dir = os.path.join(config_dir, *data["state_dir"])
         self.output_dir = os.path.join(config_dir, *data["output_dir"])
@@ -207,11 +214,11 @@ class GPTClient:
                 return candidate
         return self.model
 
-    def run_text(self, prompt_text, out_tokens=600):
+    def run_text(self, prompt_text, out_tokens=600, reasoning_effort="minimal"):
         target_model = self._select_model(prompt_text, out_tokens)
         extra_args = {}
         if target_model.startswith("gpt-5"):
-            extra_args["reasoning_effort"] = "minimal"
+            extra_args["reasoning_effort"] = reasoning_effort
 
         completion = openai.ChatCompletion.create(
             model=target_model,
@@ -223,10 +230,10 @@ class GPTClient:
         content = completion.choices[0].message.content or ""
         return content.strip()
 
-    def run_json(self, prompt_text, out_tokens=500, retries=2):
+    def run_json(self, prompt_text, out_tokens=500, retries=2, reasoning_effort="minimal"):
         last_raw = ""
         for _ in range(retries):
-            last_raw = self.run_text(prompt_text, out_tokens=out_tokens)
+            last_raw = self.run_text(prompt_text, out_tokens=out_tokens, reasoning_effort=reasoning_effort)
             parsed = extract_json(last_raw)
             if isinstance(parsed, dict):
                 return parsed, last_raw
@@ -239,7 +246,7 @@ class MockGPTClient:
     def __init__(self):
         self.turn_counter = 0
 
-    def run_text(self, prompt_text, out_tokens=600):
+    def run_text(self, prompt_text, out_tokens=600, reasoning_effort="minimal"):
         if "精準的一句話技術講評" in prompt_text:
             return "你的進攻企圖明確，但因 SP 控管失誤導致斷招與枯竭遭追擊，下一場請先穩住精神力並善用屬性克制與 Tier 2 連招。"
         return (
@@ -254,10 +261,10 @@ class MockGPTClient:
             "雙方皆善用屬性克制與 SP 控管，建議下次多留意枯竭邊界值。"
         )
 
-    def run_json(self, prompt_text, out_tokens=500, retries=2):
+    def run_json(self, prompt_text, out_tokens=500, retries=2, reasoning_effort="minimal"):
         if "你是一位文字格鬥遊戲的「招式解析引擎」" in prompt_text:
             match = re.search(
-                r"【玩家輸入的招式描述】\r?\n(.+?)(?:\r?\n){2}【屬性分類規則",
+                r"【玩家輸入的招式描述】\r?\n(.+?)(?:\r?\n){2}【(?:格鬥招式圖鑑檢索資訊|屬性分類規則)",
                 prompt_text,
                 re.DOTALL,
             )
@@ -488,8 +495,67 @@ CLASSIC_HOMAGE_RULES = [
 ]
 
 
-def detect_classic_homage_fallback(player, raw_input, move_name):
-    """若玩家使用經典格鬥遊戲招牌連段而 LLM 漏判，由系統保底補上致敬標籤。"""
+def lookup_move_lore(raw_input, characters):
+    """本地 RAG 檢索：比對 data/classic_combos.json，找出招式所屬格鬥遊戲與角色流派。"""
+    text = (raw_input or "").strip().lower()
+    if not text or not characters:
+        return []
+    matches = []
+    for entry in characters:
+        matched_moves = [m for m in entry.get("moves", []) if m.lower() in text]
+        if matched_moves:
+            best_move = max(matched_moves, key=len)
+            matches.append(
+                {
+                    "game": entry["game"],
+                    "character": entry["character"],
+                    "style": entry["style"],
+                    "default_element": entry.get("default_element", "物理"),
+                    "matched_move": best_move,
+                }
+            )
+    matches.sort(key=lambda x: len(x["matched_move"]), reverse=True)
+    return matches[:2]
+
+
+def format_rag_lore_context(matches):
+    if not matches:
+        return "無命中經典圖鑑（此為玩家自創招式，請自由發揮解析）。"
+    lines = []
+    for m in matches:
+        lines.append(
+            f"- 命中經典招式「{m['matched_move']}」：出自《{m['game']}》角色「{m['character']}」。"
+            f"武術流派：{m['style']}；建議屬性：{m['default_element']}。"
+            "請忠實呈現該角色真實武術風格並保留招式原名，切勿按字面誤判。"
+        )
+    return "\n".join(lines)
+
+
+def detect_classic_homage_from_db(player, raw_input, move_name, characters):
+    """從本地圖鑑檢查上一招與本招是否屬於同一經典格鬥角色之不同招牌招式。"""
+    if not player.move_history or not characters:
+        return ""
+    prev = player.move_history[-1]
+    prev_text = f"{prev.get('raw_input', '')} {prev.get('move_name', '')}".lower()
+    curr_text = f"{raw_input} {move_name}".lower()
+
+    for entry in characters:
+        prev_hits = [m for m in entry.get("moves", []) if m.lower() in prev_text]
+        curr_hits = [m for m in entry.get("moves", []) if m.lower() in curr_text]
+        if prev_hits and curr_hits:
+            p_best = max(prev_hits, key=len)
+            c_best = max(curr_hits, key=len)
+            if p_best.lower() != c_best.lower():
+                return f"{entry['game']}｜{entry['character']}・{p_best}→{c_best}"
+    return ""
+
+
+def detect_classic_homage_fallback(player, raw_input, move_name, characters=None):
+    """結合本地格鬥圖鑑（RAG）與內建關鍵字規則，確保經典格鬥連段穩定觸發致敬標籤。"""
+    if characters:
+        db_hit = detect_classic_homage_from_db(player, raw_input, move_name, characters)
+        if db_hit:
+            return db_hit
     if not player.move_history:
         return ""
     prev = player.move_history[-1]
@@ -713,6 +779,8 @@ class FightingGameEngine:
         )
 
     def task1_generate_move(self, player, raw_input):
+        lore_matches = lookup_move_lore(raw_input, self.config.classic_characters)
+        rag_lore = format_rag_lore_context(lore_matches)
         prompt = render_template(
             self.prompts["task1"],
             player_name=player.name,
@@ -721,6 +789,7 @@ class FightingGameEngine:
             sp=player.sp,
             max_sp=self.config.max_sp,
             raw_input=raw_input,
+            rag_lore_context=rag_lore,
         )
         parsed, _ = self.gpt.run_json(prompt, out_tokens=400)
         if not parsed:
@@ -753,6 +822,7 @@ class FightingGameEngine:
         p2_move,
         p2_success,
         p2_elem_rel,
+        rag_combo_hint="無額外圖鑑連段提示，請依規則自由判定。",
     ):
         prompt = render_template(
             self.prompts["task3"],
@@ -768,8 +838,9 @@ class FightingGameEngine:
             p2_move_json=json.dumps(p2_move, ensure_ascii=False) if p2_move else "本階段無法出招",
             p2_success="是" if p2_success else "否",
             p2_elem_relation=p2_elem_rel,
+            rag_combo_hint=rag_combo_hint,
         )
-        parsed, _ = self.gpt.run_json(prompt, out_tokens=600)
+        parsed, _ = self.gpt.run_json(prompt, out_tokens=750, reasoning_effort="low")
         if not parsed:
             parsed = {
                 "p1_combo_tier": 0,
@@ -943,7 +1014,9 @@ class FightingGameEngine:
         homage = str(llm_homage or "").strip()
 
         # 保底檢查 1：經典格鬥遊戲致敬連段（強制升格 Tier 2 並補齊標籤）
-        fallback_homage = detect_classic_homage_fallback(player, raw_input, move["move_name"])
+        fallback_homage = detect_classic_homage_fallback(
+            player, raw_input, move["move_name"], self.config.classic_characters
+        )
         if fallback_homage:
             tier = 2
             if not homage:
@@ -1046,6 +1119,17 @@ class FightingGameEngine:
         if p2_guard:
             p2_elem_rel = "基礎防禦（不攻擊、承受傷害 ×0.50）"
 
+        rag_hints = []
+        if p1_success and not p1_guard:
+            h1 = detect_classic_homage_fallback(self.p1, p1_raw, p1_t2["move_name"], self.config.classic_characters)
+            if h1:
+                rag_hints.append(f"- 玩家 1（{self.p1.name}）命中經典連段：{h1}（請判為 Tier 2 並融入該角色彩蛋播報）")
+        if p2_success and not p2_guard:
+            h2 = detect_classic_homage_fallback(self.p2, p2_raw, p2_t2["move_name"], self.config.classic_characters)
+            if h2:
+                rag_hints.append(f"- 玩家 2（{self.p2.name}）命中經典連段：{h2}（請判為 Tier 2 並融入該角色彩蛋播報）")
+        rag_combo_hint = "\n".join(rag_hints) if rag_hints else "無本地圖鑑命中提示，請依規則自由判定。"
+
         self.broadcast("\n[系統] 正在判定連招與雙方交鋒結果...")
         clash = self.task3_combo_and_clash(
             "正規同時交鋒",
@@ -1055,6 +1139,7 @@ class FightingGameEngine:
             p2_t2,
             p2_success,
             p2_elem_rel,
+            rag_combo_hint=rag_combo_hint,
         )
 
         p1_tier, p1_combo_reason, p1_homage = self._sanitize_combo(
@@ -2106,12 +2191,20 @@ def run_self_test(config):
     )
     assert 30 <= light_forced["damage"] <= 55 and 15 <= light_forced["sp_cost"] <= 30, "指定 [輕] 應鎖定於輕招區間"
 
-    # 驗證結尾力道標籤（如 大劇院風暴摔[必殺]）與桑吉爾夫經典致敬保底
+    # 驗證本地格鬥圖鑑（RAG）載入、傑米（爆迴 -> 月牙叉炮）與桑吉爾夫經典致敬檢索
+    assert len(config.classic_characters) >= 30, f"格鬥圖鑑應收錄 30 位以上角色，目前為 {len(config.classic_characters)}"
+    jamie_lore = lookup_move_lore("月牙叉炮", config.classic_characters)
+    assert jamie_lore and "傑米" in jamie_lore[0]["character"], "RAG 檢索應命中快打旋風 6 傑米"
+    jamie_p = Player("傑米測試", 500, 100)
+    jamie_p.move_history.append({"round": 1, "raw_input": "爆迴", "move_name": "爆迴", "element": "物理", "description": "醉拳低身迴旋掃擊"})
+    jamie_homage = detect_classic_homage_fallback(jamie_p, "月牙叉炮", "月牙叉炮", config.classic_characters)
+    assert "傑米" in jamie_homage and "爆迴" in jamie_homage, f"爆迴->月牙叉炮應命中傑米經典連段，實際為 {jamie_homage}"
+
     clean_tail, tail_tier = parse_power_tier_tag("大劇院風暴摔[必殺]")
     assert clean_tail == "大劇院風暴摔" and tail_tier == "必殺技", "應支援將 [必殺] 放在招式結尾"
     zangief_p = Player("桑吉爾夫測試", 500, 100)
     zangief_p.move_history.append({"round": 1, "raw_input": "西伯利亞特快車", "move_name": "西伯利亞特快車", "element": "風", "description": "衝刺投技"})
-    assert "桑吉爾夫" in detect_classic_homage_fallback(zangief_p, "大劇院風暴摔", "大劇院風暴摔")
+    assert "桑吉爾夫" in detect_classic_homage_fallback(zangief_p, "大劇院風暴摔", "大劇院風暴摔", config.classic_characters)
 
     # Round 6: 驗證 guard 基礎防禦（扣 10 SP、承受傷害減半、自身造成 0 傷害、重置連招）
     assert config.guard_sp_cost == 10, f"防禦消耗應為 10 SP，實際為 {config.guard_sp_cost}"

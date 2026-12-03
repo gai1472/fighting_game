@@ -46,9 +46,9 @@ Prompt Fighter 是一款結合多階段大型語言模型（LLM）思維鏈的�
 
 | 任務編號 | 提示詞檔案 | 職責 | 是否消化前置 LLM 輸出 |
 | :--- | :--- | :--- | :--- |
-| 任務 1 | `prompts/task1_move_generator.txt` | 將玩家文字解析為招式 JSON（名稱、屬性、傷害、SP） | 否（原始輸入） |
+| 任務 1 | `prompts/task1_move_generator.txt` | 結合本地 `data/classic_combos.json`（RAG 檢索）將玩家文字解析為招式 JSON | 否（原始輸入＋RAG） |
 | 任務 2 | `prompts/task2_balance_arbiter.txt` | 審查並修正任務 1 的數值，攔截 Prompt Injection 與失衡招式 | 是（消化任務 1） |
-| 任務 3 | `prompts/task3_combo_and_clash.txt` | 依明確公式判定連招等級，並撰寫雙招交鋒實況播報 | 是（消化任務 2 與歷史紀錄） |
+| 任務 3 | `prompts/task3_combo_and_clash.txt` | 以 `reasoning_effort="low"` 搭配 RAG 圖鑑判定連招與經典致敬並撰寫交鋒播報 | 是（消化任務 2、歷史紀錄與 RAG） |
 | 任務 4 | `prompts/task4_ai_fighter.txt` | PvE 模式下依 C/B/A/S 等級策略分析戰況並生成招式 | 是（消化雙方過往紀錄） |
 | 任務 5 | `prompts/task5_post_match_review.txt` | 消化整場對戰 JSON，撰寫賽後深度戰報與亮點頒獎 | 是（消化整場所有輸出） |
 | 任務 6 | `prompts/task6_defeat_coach.txt` | PvE 玩家挑戰失敗時，由勝出 AI 針對實戰弱點給予一句話技術講評 | 是（消化整場實戰數據） |

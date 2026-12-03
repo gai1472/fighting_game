@@ -57,6 +57,7 @@
     },
     "default_port": 5000,
     "relay_url": "https://fighting-game-iv04.onrender.com/",
+    "classic_combos_file": ["data", "classic_combos.json"],
     "prompts_dir": ["prompts"],
     "state_dir": ["output", "state"],
     "output_dir": ["output"]

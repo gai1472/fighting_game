@@ -1,0 +1,242 @@
+{
+  "characters": [
+    {
+      "game": "快打旋風 6",
+      "character": "隆（Ryu）",
+      "style": "波動流空手道，剛猛正統的氣功波與對空昇龍武學",
+      "default_element": "物理",
+      "moves": ["波動拳", "hadoken", "昇龍拳", "shoryuken", "龍捲旋風腳", "tatsumaki", "波掌擊", "hashogeki", "電刃練氣", "denjin", "真空波動拳", "真昇龍拳", "鎖骨割", "旋風腳"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "肯（Ken）",
+      "style": "烈焰波動流空手道，高速突進與熾熱火焰拳腳連擊",
+      "default_element": "火",
+      "moves": ["波動拳", "昇龍拳", "烈焰昇龍拳", "龍捲旋風腳", "迅雷腳", "jinrai", "龍尾腳", "dragonlash", "奮迅腳", "神龍裂破", "疾風迅雷腳", "紅蓮炎腳"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "春麗（Chun-Li）",
+      "style": "華麗迅捷的中國拳法，以高速連續踢擊與氣功掌著稱",
+      "default_element": "風",
+      "moves": ["氣功拳", "kikoken", "百裂腳", "lightning legs", "霸山蹴", "hazanshu", "迴旋鶴腳蹴", "spinning bird kick", "天昇腳", "行雲流水", "氣功掌", "鳳翼扇", "蒼天亂華"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "古烈（Guile）",
+      "style": "美國空軍格鬥術，以音速真空刃牽制與極速對空腳刀聞名",
+      "default_element": "風",
+      "moves": ["音速手刀", "sonic boom", "音速刃", "sonic blade", "音速十字刃", "腳刀", "倒躍踢", "flash kick", "音速颶風", "十字火炎斬"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "盧克（Luke）",
+      "style": "現代綜合格鬥 MMA，爆發力十足的衝擊波與剛猛重拳",
+      "default_element": "物理",
+      "moves": ["沙塵爆裂", "sand blast", "閃光指節", "flash knuckle", "昇龍上勾拳", "rising uppercut", "復仇者", "avenger", "火神爆裂", "抹殺者", "蒼白騎士", "pale rider"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "傑米（Jamie）",
+      "style": "醉拳與街舞霹靂舞融合流派，透過飲藥提升醉拳等級，擅長近身翻滾連擊與爆發掌法",
+      "default_element": "物理",
+      "moves": ["魔身", "流醉拳", "流醉腳", "醉疾步", "張弓腿", "無影蹴", "爆迴", "bakkai", "武麗禽", "絕唱魔身", "月牙叉炮", "getsuga saiho", "醉拳", "幻影酒"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "金伯莉（Kimberly）",
+      "style": "武神流忍術結合街頭噴漆文化，以高速突襲、瞬移與煙霧彩彈擾亂對手",
+      "default_element": "風",
+      "moves": ["武神旋風腳", "疾驅", "彩隱", "細工手裡劍", "肘落", "武神顯現神樂", "武神天翔戲", "武神亂舞"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "韓蛛俐（Juri）",
+      "style": "跆拳道結合風水引擎紫黑能量，殘忍凌厲的踢技與蓄能連段",
+      "default_element": "雷",
+      "moves": ["風破刃", "歲破衝", "暗劍殺", "五黃殺", "天穿輪", "殺界風破斬", "風水引擎", "迴旋斷界落"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "嘉米（Cammy）",
+      "style": "英國特種部隊高速突擊體術，極速螺旋衝刺與空中俯衝打擊",
+      "default_element": "風",
+      "moves": ["螺旋箭", "spiral arrow", "加農刺擊", "cannon spike", "流氓組合", "hooligan", "快速旋轉拳", "致命螺旋", "殺手蜂突襲", "三角紅襲"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "桑吉爾夫（Zangief）",
+      "style": "紅色旋風俄式摔角，以霸體衝刺抓取與毀滅性旋轉打樁投技聞名",
+      "default_element": "物理",
+      "moves": ["螺旋打樁機", "screw piledriver", "雙截旋風掌", "double lariat", "西伯利亞特快車", "siberian express", "俄羅斯摔", "空中螺旋打樁機", "旋風金臂鉤", "大劇院風暴摔", "bolshoi storm buster", "忠誠粉絲"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "本田（E. Honda）",
+      "style": "日本大相撲力量流派，以密集掌擊、高速頭槌與重磅壓頂碾壓對手",
+      "default_element": "物理",
+      "moves": ["百裂張手", "超級頭槌", "超級百貫落", "大銀杏投", "相撲踏步", "大蛇碎", "千秋樂", "鬼無雙"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "布蘭卡（Blanka）",
+      "style": "亞馬遜叢林野獸流派，操控高壓生物電流與不規則翻滾突襲",
+      "default_element": "雷",
+      "moves": ["放電", "electric thunder", "野獸翻滾", "blanka ball", "垂直翻滾", "彩虹翻滾", "布蘭卡醬炸彈", "閃電野獸", "地面剃刀"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "達爾西姆（Dhalsim）",
+      "style": "印度古瑜珈伸展秘術與火焰操控，擅長遠距牽制、空間瞬移與烈焰灼燒",
+      "default_element": "火",
+      "moves": ["瑜珈火球", "yoga fire", "瑜珈烈焰", "yoga flame", "瑜珈爆破", "瑜珈傳送", "瑜珈彗星", "瑜珈浮空", "瑜珈地獄", "瑜珈太陽", "慈悲瑜珈"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "瑪麗莎（Marisa）",
+      "style": "古希臘拳擊潘克拉辛，擁有霸體與毀天滅地般的重拳重擊",
+      "default_element": "物理",
+      "moves": ["羅馬短劍", "gladius", "方陣衝擊", "phalanx", "四輪戰車", "quadriga", "盾牌姿勢", "scutum", "羅馬競技場", "女神之拳", "隕石墜擊"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "瑪儂（Manon）",
+      "style": "法國柔道結合古典芭蕾，優雅滑步拉近距離並以獎牌強化投技威力",
+      "default_element": "物理",
+      "moves": ["芭蕾投技", "旋風足刀", "圓舞腳", "旋轉摔", "追星投", "大迴旋", "帕德杜", "manege dore"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "迪·傑（Dee Jay）",
+      "style": "牙買加踢拳與音樂節奏格鬥，以虛晃假動作與高速連踢主宰節奏",
+      "default_element": "風",
+      "moves": ["空氣斬擊", "air slasher", "雙重滾動腳", "機關槍上勾拳", "搖擺步", "最大節奏", "日出慶典", "週末狂歡"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "莉莉（Lily）",
+      "style": "雷鷹族雙戰棍與風之精靈加護，透過聚風強化突進與旋風投技",
+      "default_element": "風",
+      "moves": ["禿鷹尖塔", "condor spire", "戰斧俯衝", "墨西哥颱風", "風精靈護身", "微風吹拂", "雷鳥", "狂暴颱風"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "JP",
+      "style": "心靈能量權杖與虛空空間操控，遠距召喚尖刺、傳送門與幻影壓制",
+      "default_element": "雷",
+      "moves": ["幽冥刺", "triglav", "折磨", "torbalan", "擁抱", "離別", "虛空之門", "禁斷之夢", "拉芙什卡", "interdiction"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "拉希德（Rashid）",
+      "style": "跑酷體術與狂暴氣旋操控，藉由旋風氣流進行高速空中追擊",
+      "default_element": "風",
+      "moves": ["旋風射擊", "spinning mixer", "鷹翼俯衝", "eagle spike", "阿拉伯氣旋", "阿拉伯翻滾", "超級阿爾泰爾", "伊薩爾", "ysaar", "暴風之眼"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "A.K.I.（阿鬼）",
+      "style": "蛇拳與劇毒暗殺術，以詭譎蛇行步法配合劇毒氣泡與鞭爪毒爆",
+      "default_element": "水",
+      "moves": ["紫煙砲", "蛇頭鞭", "兇襲突", "猛毒牙", "惡鬼蛇行", "死屍累累", "蛇毒陣", "毒龍昇"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "艾德（Ed）",
+      "style": "拳擊步法融合紫色心靈能量，以拉扯敵人的心靈鎖鏈與重拳連擊見長",
+      "default_element": "雷",
+      "moves": ["心靈閃光", "psycho flicker", "心靈上勾拳", "心靈火花", "心靈狙擊", "心靈風暴", "心靈加農", "心靈室內樂"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "豪鬼（Akuma）",
+      "style": "殺意波動極致暗殺拳，融合灼熱紅火、空中波動與禁忌奧義瞬獄殺",
+      "default_element": "火",
+      "moves": ["豪波動拳", "豪昇龍拳", "龍捲斬空腳", "斬空波動拳", "灼熱波動拳", "百鬼襲", "阿修羅閃空", "滅殺豪波動", "滅殺豪昇龍", "瞬獄殺", "raging demon", "禍壞"]
+    },
+    {
+      "game": "快打旋風 6",
+      "character": "貝卡（M. Bison）",
+      "style": "霸道暗黑心靈力量，以壓倒性紫焰衝鋒、雙膝壓制與心靈地雷統治戰場",
+      "default_element": "雷",
+      "moves": ["心靈粉碎者", "psycho crusher", "雙膝壓制", "double knee press", "惡魔逆轉", "踩頭", "暗影崛起", "心靈地雷", "終極心靈粉碎者"]
+    },
+    {
+      "game": "快打旋風 6 / 餓狼傳說",
+      "character": "泰瑞（Terry Bogard）",
+      "style": "南鎮傳說餓狼格鬥術，以貼地能量波牽制與剛猛突進爆發拳著稱",
+      "default_element": "火",
+      "moves": ["能量波", "power wave", "燃燒指節", "burning knuckle", "裂空腳", "crack shoot", "昇龍裂破", "rising tackle", "能量灌籃", "能量間歇泉", "power geyser", "狼群咆哮", "buster wolf"]
+    },
+    {
+      "game": "快打旋風 6 / 餓狼傳說",
+      "character": "不知火舞（Mai Shiranui）",
+      "style": "不知火流火焰忍術，結合鐵扇牽制與華麗熾熱的火焰亂舞",
+      "default_element": "火",
+      "moves": ["花蝶扇", "龍炎舞", "必殺忍蜂", "飛翔龍炎陣", "水鳥之舞", "超必殺忍蜂", "陽炎之舞"]
+    },
+    {
+      "game": "快打旋風",
+      "character": "艾琳娜（Elena）",
+      "style": "巴西卡波耶拉戰舞，以優雅修長的高速腿技與流暢翻滾連擊著稱",
+      "default_element": "風",
+      "moves": ["旋轉鐮刀", "犀牛號角", "林克斯尾", "治癒", "流星旋風", "scratch wheel"]
+    },
+    {
+      "game": "快打旋風",
+      "character": "沙加特（Sagat）",
+      "style": "泰國帝王泰拳，以高低雙段猛虎波壓制與毀滅性猛虎昇龍破聞名",
+      "default_element": "火",
+      "moves": ["猛虎波", "tiger shot", "猛虎昇龍破", "tiger uppercut", "猛虎膝擊", "tiger knee", "猛虎加農", "猛虎毀滅"]
+    },
+    {
+      "game": "快打旋風",
+      "character": "維加／巴洛克（Vega / Claw）",
+      "style": "西班牙忍術與銳利鋼爪，擅長飛牆俯衝突襲與華麗爪擊",
+      "default_element": "風",
+      "moves": ["滾動水晶閃光", "飛翔巴塞隆納", "血腥高爪", "赤紅恐懼"]
+    },
+    {
+      "game": "餓狼傳說",
+      "character": "基斯（Geese Howard）",
+      "style": "古武術與合氣柔術宗師，以貼地烈風氣刃與反擊摔技羅生門聞名",
+      "default_element": "風",
+      "moves": ["烈風拳", "雙重烈風拳", "疾風拳", "邪影拳", "當身投", "羅生門", "死亡狂潮"]
+    },
+    {
+      "game": "拳皇 KOF",
+      "character": "草薙京（Kyo Kusanagi）",
+      "style": "草薙流古武術與赤炎操控，剛烈連段與大範圍烈焰橫掃",
+      "default_element": "火",
+      "moves": ["暗拂", "百式鬼燒", "鬼燒", "荒咬", "九傷", "八錆", "七十五式改", "大蛇薙", "無式"]
+    },
+    {
+      "game": "拳皇 KOF",
+      "character": "八神庵（Iori Yagami）",
+      "style": "八神流古武術與蒼紫鬼炎，狂野爪擊連段與禁千二百十一式八稚女",
+      "default_element": "火",
+      "moves": ["暗拂", "葵花", "鬼燒", "琴月陰", "屑風", "八稚女", "八酒杯"]
+    },
+    {
+      "game": "鐵拳 Tekken",
+      "character": "三島一八／風間仁（Mishima）",
+      "style": "三島流打架空手道，以雷電纏繞的最速風神拳浮空與空中連續重擊聞名",
+      "default_element": "雷",
+      "moves": ["最速風神拳", "風神拳", "雷神拳", "地獄掃腿", "奈落掃腿", "惡魔雷射"]
+    },
+    {
+      "game": "真人快打 Mortal Kombat",
+      "character": "蠍子（Scorpion）",
+      "style": "地獄忍者鎖鏈與獄炎忍術，招牌繩鏢將敵人強行拉近後以烈焰處決",
+      "default_element": "火",
+      "moves": ["鎖鏈勾抓", "繩鏢", "get over here", "地獄火", "火焰傳送", "烈焰重擊", "地獄之息"]
+    },
+    {
+      "game": "真人快打 Mortal Kombat",
+      "character": "絕對零度（Sub-Zero）",
+      "style": "林奎冰霜秘術，將對手凍結定身後以破冰滑鏟與冰刃重創",
+      "default_element": "水",
+      "moves": ["寒冰凍結", "冰球", "冰封", "寒冰滑鏟", "破冰重擊", "冰牆", "冰斧"]
+    }
+  ]
+}

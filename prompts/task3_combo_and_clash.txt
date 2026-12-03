@@ -16,6 +16,9 @@
 - 本回合是否成功發動（SP 足夠）：{p2_success}
 - 屬性克制狀態：{p2_elem_relation}
 
+【格鬥圖鑑連段檢索提示（RAG）】
+{rag_combo_hint}
+
 【新版連招分級規則（combo_tier 只能是 0、1、2，請由上往下依序核對）】
 前置必要條件（缺一不可，否則強制為 0，classic_homage 必為空字串 ""）：
 - 本回合必須成功發動且非基礎防禦（guard）。
