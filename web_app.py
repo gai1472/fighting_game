@@ -42,6 +42,7 @@ class WebSessionManager:
         self.online_room_code = None
         self.online_relay_url = None
         self.online_stop_event = None
+        self.events_lock = threading.Lock()
         self.online_events = []
         self.online_host_move = None
         self.online_client_move = None
@@ -138,7 +139,8 @@ class WebSessionManager:
         self.online_room_code = None
         self.online_relay_url = None
         self.online_stop_event = None
-        self.online_events = []
+        with self.events_lock:
+            self.online_events = []
         self.online_host_move = None
         self.online_client_move = None
         self.online_resolving = False
@@ -147,7 +149,8 @@ class WebSessionManager:
         self.online_state_snapshot = None
 
     def _push_local_event_locked(self, evt):
-        self.online_events.append(evt)
+        with self.events_lock:
+            self.online_events.append(evt)
 
     def _relay_send(self, relay_url, room_code, sender, payload):
         status, data = fg._http_json(
@@ -662,17 +665,18 @@ class WebSessionManager:
         return {"ok": True}
 
     def online_poll_events(self, since_idx):
-        with self.lock:
+        with self.events_lock:
             idx = max(0, int(since_idx))
             events = list(self.online_events[idx:])
-            return {
-                "ok": True,
-                "events": events,
-                "next_idx": len(self.online_events),
-                "online_active": self.online_active,
-                "role": self.online_role,
-                "room_code": self.online_room_code,
-            }
+            next_idx = len(self.online_events)
+        return {
+            "ok": True,
+            "events": events,
+            "next_idx": next_idx,
+            "online_active": self.online_active,
+            "role": self.online_role,
+            "room_code": self.online_room_code,
+        }
 
     def online_ping_relay(self):
         relay_url = str(self.config.relay_url or "").strip().rstrip("/")

@@ -579,6 +579,28 @@ def detect_classic_homage_from_db(player, raw_input, move_name, characters):
     return ""
 
 
+def is_invalid_homage_placeholder(text):
+    """過濾 LLM 照抄提示詞佔位符或錯誤範例字串，避免污染經典致敬標籤。"""
+    s = str(text or "").strip()
+    if len(s) < 4:
+        return True
+    bad_tokens = (
+        "作品名",
+        "角色或連段名",
+        "其他經典",
+        "或其他經典",
+        "範例",
+        "例如",
+        "無連招",
+        "無經典",
+        "不適用",
+        "n/a",
+        "none",
+    )
+    low = s.lower()
+    return any(tok in low for tok in bad_tokens)
+
+
 def detect_classic_homage_fallback(player, raw_input, move_name, characters=None):
     """結合本地格鬥圖鑑（RAG）與內建關鍵字規則，確保經典格鬥連段穩定觸發致敬標籤。"""
     if characters:
@@ -1068,18 +1090,19 @@ class FightingGameEngine:
         reason = str(llm_reason or "無連招說明。").strip()
         homage = str(llm_homage or "").strip()
 
-        # 保底檢查 1：經典格鬥遊戲致敬連段（強制升格 Tier 2 並補齊標籤）
+        # 保底檢查 1：經典格鬥遊戲致敬連段（本地圖鑑正解優先，強制升格 Tier 2 並覆寫正確標籤）
         fallback_homage = detect_classic_homage_fallback(
             player, raw_input, move["move_name"], self.config.classic_characters
         )
         if fallback_homage:
             tier = 2
-            if not homage:
-                homage = fallback_homage
+            homage = fallback_homage
             reason = f"觸發經典格鬥致敬連段：{homage}！"
             return tier, reason, homage
 
-        # 若 LLM 給了經典致敬標籤，確保為 Tier 2
+        # 若 LLM 自行給出經典致敬標籤，先過濾佔位符與無效範例字串
+        if homage and is_invalid_homage_placeholder(homage):
+            homage = ""
         if homage:
             tier = 2
             return tier, reason, homage

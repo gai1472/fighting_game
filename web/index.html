@@ -558,7 +558,9 @@ let pvpP1Draft = "";
 let soundOn = true;
 let audioCtx = null;
 let onlinePollTimer = null;
+let onlinePollSession = 0;
 let onlineEventIdx = 0;
+let renderedRounds = new Set();
 let onlineRole = null;
 let onlineWaitingOpponent = false;
 let turnTimerInterval = null;
@@ -1312,21 +1314,32 @@ async function cancelOnlineWait() {
 }
 
 function stopOnlinePolling() {
-  if (onlinePollTimer) { clearInterval(onlinePollTimer); onlinePollTimer = null; }
+  onlinePollSession++;
+  if (onlinePollTimer) { clearTimeout(onlinePollTimer); onlinePollTimer = null; }
   onlineRole = null; onlineEventIdx = 0; onlineWaitingOpponent = false;
+  renderedRounds.clear();
 }
 
 function startOnlinePolling() {
-  if (onlinePollTimer) clearInterval(onlinePollTimer);
-  onlinePollTimer = setInterval(async () => {
+  onlinePollSession++;
+  if (onlinePollTimer) { clearTimeout(onlinePollTimer); onlinePollTimer = null; }
+  const mySession = onlinePollSession;
+  const pollOnce = async () => {
+    if (mySession !== onlinePollSession) return;
     try {
       const resp = await fetch(`/api/online/poll?since=${onlineEventIdx}`);
       const data = await resp.json();
-      if (!data.ok) return;
-      onlineEventIdx = data.next_idx;
-      for (const evt of data.events || []) handleOnlineEvent(evt);
+      if (mySession !== onlinePollSession) return;
+      if (data.ok) {
+        onlineEventIdx = data.next_idx;
+        for (const evt of data.events || []) handleOnlineEvent(evt);
+      }
     } catch (e) {}
-  }, 800);
+    if (mySession === onlinePollSession) {
+      onlinePollTimer = setTimeout(pollOnce, 750);
+    }
+  };
+  onlinePollTimer = setTimeout(pollOnce, 300);
 }
 
 function stopTurnTimer() {
@@ -1450,6 +1463,9 @@ function handleOnlineEvent(evt) {
   } else if (evt.type === "web_opponent_ready") {
     showBanner("對手已鎖定招式！", 1400);
   } else if (evt.type === "web_round_result") {
+    const rNum = evt.round_record && evt.round_record.round;
+    if (rNum && renderedRounds.has(rNum)) return;
+    if (rNum) renderedRounds.add(rNum);
     onlineWaitingOpponent = false;
     document.getElementById("arenaLoading").classList.add("hidden");
     gameState = evt.state;
@@ -1499,6 +1515,7 @@ function handleOnlineEvent(evt) {
 
 function resetBattleUI() {
   stopTurnTimer();
+  renderedRounds.clear();
   fighters.p1.ko = false; fighters.p2.ko = false;
   document.getElementById("peerDisconnectAlert").classList.add("hidden");
   document.getElementById("onlineWaitBox").classList.add("hidden");
