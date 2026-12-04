@@ -64,8 +64,24 @@
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   .battle-layout { display: grid; grid-template-columns: 1fr 360px; gap: 14px; align-items: start; }
-  @media (max-width: 1020px) { .battle-layout { grid-template-columns: 1fr; } }
-  @media (max-width: 820px) { .grid-2, .grid-4 { grid-template-columns: 1fr; } }
+  @media (max-width: 960px) {
+    body { padding: 10px; }
+    .battle-layout { grid-template-columns: 1fr; }
+    .grid-4 { grid-template-columns: repeat(2, 1fr); }
+    .log-box { max-height: 240px; }
+  }
+  @media (max-width: 640px) {
+    .grid-2, .grid-4 { grid-template-columns: 1fr; }
+    .hud { grid-template-columns: 1fr 62px 1fr; padding: 10px; gap: 6px; }
+    .fighter-name { font-size: 13px; }
+    .round-badge .r-num { font-size: 20px; }
+    .combo-pill { font-size: 10.5px; padding: 2px 7px; }
+    .move-row { flex-wrap: wrap; }
+    .move-row input { min-width: 180px; }
+    .move-row .btn-primary { width: 100%; }
+    header { padding: 10px 12px; }
+    .brand { font-size: 17px; }
+  }
   label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
   input[type="text"], input[type="password"], input[type="number"] {
     width: 100%; padding: 10px 12px; border-radius: 8px;
@@ -123,7 +139,7 @@
     position: relative; border-radius: 14px; overflow: hidden;
     border: 2px solid var(--border); margin-bottom: 12px; background: #060912;
   }
-  #arena { display: block; width: 100%; height: 300px; }
+  #arena { display: block; width: 100%; height: auto; aspect-ratio: 1080 / 300; min-height: 175px; max-height: 320px; }
   .banner-overlay {
     position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
     background: rgba(15, 23, 42, 0.94); border: 2px solid var(--gold);
@@ -142,7 +158,8 @@
 
   /* Controls */
   .tier-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
-  @media (max-width: 720px) { .tier-row { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 860px) { .tier-row { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 560px) { .tier-row { grid-template-columns: repeat(2, 1fr); } }
   .tier-btn {
     background: var(--panel-2); color: var(--text); border: 2px solid var(--border);
     padding: 8px 6px; border-radius: 10px; text-align: center; font-size: 13px;
@@ -244,6 +261,24 @@
   }
   .timer-fill.warn { background: linear-gradient(90deg, #f59e0b, var(--gold)); }
   .timer-fill.danger { background: linear-gradient(90deg, #ef4444, #ff2e63); }
+  .cloud-strip {
+    margin-bottom: 14px; padding: 10px 14px; border-radius: 10px;
+    background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    font-size: 13px;
+  }
+  .status-dot {
+    display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: middle;
+  }
+  .status-dot.ok { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  .status-dot.warn { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; animation: pulseTimer 0.8s infinite alternate; }
+  .status-dot.idle { background: #64748b; }
+  .disconnect-alert {
+    background: rgba(239, 68, 68, 0.16); border: 2px solid #ef4444; color: #fecaca;
+    border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    font-size: 13px; font-weight: 700;
+  }
 </style>
 </head>
 <body>
@@ -343,6 +378,14 @@
       </div>
     </div>
 
+    <div id="cloudStatusStrip" class="cloud-strip hidden">
+      <div>
+        <span class="status-dot idle" id="cloudDot"></span>
+        <span id="cloudStatusText">雲端中繼站狀態：尚未偵測</span>
+      </div>
+      <button class="btn-ghost" id="btnWakeCloud" onclick="pingCloudRelay()" style="padding:5px 10px;font-size:12px;">檢查 / 喚醒雲端伺服器</button>
+    </div>
+
     <div id="onlineWaitBox" class="hidden" style="margin-bottom:14px;padding:18px;background:rgba(255,209,102,0.1);border:2px solid var(--gold);border-radius:12px;text-align:center;">
       <div style="font-size:13px;color:var(--muted);">雲端房間已建立，請將下方 4 碼代碼告訴朋友（朋友執行 python web_app.py 選「加入房間」即可免 API Key 開戰）：</div>
       <div id="displayRoomCode" style="font-size:44px;font-weight:900;letter-spacing:10px;color:var(--gold);margin:10px 0;">----</div>
@@ -394,6 +437,10 @@
 
         <!-- Action Controls -->
         <div id="controlCard" class="card" style="padding:14px;">
+          <div id="peerDisconnectAlert" class="disconnect-alert hidden">
+            <span id="peerDisconnectText">對手已斷線或離開房間。</span>
+            <button class="btn-ghost" onclick="backToMenu()" style="border-color:#fca5a5;color:#fecaca;">返回主選單</button>
+          </div>
           <div id="pursuitAlert" class="pursuit-alert hidden"></div>
           <div id="turnTimerWrap" class="timer-wrap hidden">
             <div class="timer-top">
@@ -1175,6 +1222,9 @@ function selectMode(m) {
   document.getElementById("roomCodeWrap").classList.toggle("hidden", m !== "online_join");
   document.getElementById("handicapBox").classList.toggle("hidden", m !== "local_pvp" && m !== "online_host");
   document.getElementById("apiSection").classList.toggle("hidden", m === "online_join");
+  const isOnlineMode = (m === "online_host" || m === "online_join");
+  document.getElementById("cloudStatusStrip").classList.toggle("hidden", !isOnlineMode);
+  if (isOnlineMode) pingCloudRelay();
   document.getElementById("p1NameLabel").textContent = m === "online_host" ? "房主名稱（玩家 1）" : "玩家 1 名稱";
   document.getElementById("p2NameLabel").textContent = m === "online_join" ? "你的角色名稱（玩家 2）" : "玩家 2 名稱";
   const btn = document.getElementById("btnStart");
@@ -1207,6 +1257,50 @@ function copyRoomCode() {
   const code = document.getElementById("displayRoomCode").textContent.trim();
   if (navigator.clipboard && code) navigator.clipboard.writeText(code);
   showBanner(`已複製代碼 ${code}`, 1500);
+}
+
+let cloudWakeTimer = null;
+async function pingCloudRelay() {
+  const dot = document.getElementById("cloudDot");
+  const txt = document.getElementById("cloudStatusText");
+  const btn = document.getElementById("btnWakeCloud");
+  dot.className = "status-dot warn";
+  txt.textContent = "雲端中繼站狀態：正在偵測連線（若為休眠冷啟動需 30 至 50 秒）...";
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch("/api/online/ping");
+    const data = await resp.json();
+    if (data.ok && data.awake) {
+      dot.className = "status-dot ok";
+      txt.textContent = `雲端中繼站狀態：已喚醒就緒（延遲 ${data.latency_ms} ms）`;
+    } else {
+      dot.className = "status-dot warn";
+      txt.textContent = "雲端中繼站狀態：休眠喚醒中（Render 免費版首次連線約需 30 至 50 秒，請稍候或直接按開房／加入）";
+    }
+  } catch (e) {
+    dot.className = "status-dot idle";
+    txt.textContent = "雲端中繼站狀態：暫時無法探測，可稍後重試";
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function startCloudWakeCountdown(actionLabel) {
+  stopCloudWakeCountdown();
+  const started = Date.now();
+  const dot = document.getElementById("cloudDot");
+  const txt = document.getElementById("cloudStatusText");
+  dot.className = "status-dot warn";
+  const update = () => {
+    const sec = Math.floor((Date.now() - started) / 1000);
+    txt.textContent = `${actionLabel}中（已等待 ${sec} 秒；Render 免費版冷啟動首次需 30 至 50 秒，請勿關閉分頁）...`;
+  };
+  update();
+  cloudWakeTimer = setInterval(update, 1000);
+}
+
+function stopCloudWakeCountdown() {
+  if (cloudWakeTimer) { clearInterval(cloudWakeTimer); cloudWakeTimer = null; }
 }
 
 async function cancelOnlineWait() {
@@ -1383,15 +1477,30 @@ function handleOnlineEvent(evt) {
     alert("連線結算發生錯誤：" + evt.error);
     updateHUD();
     startTurnTimer(0);
+  } else if (evt.type === "web_peer_offline" || evt.type === "web_peer_left") {
+    stopTurnTimer();
+    onlineWaitingOpponent = false;
+    document.getElementById("arenaLoading").classList.add("hidden");
+    const msg = evt.message || "對手已離線或離開房間。";
+    document.getElementById("peerDisconnectText").textContent = msg;
+    document.getElementById("peerDisconnectAlert").classList.remove("hidden");
+    showBanner(msg, 4500);
+    updateHUD();
   } else if (evt.type === "web_closed") {
     stopTurnTimer();
-    showBanner(evt.message || "雲端房間已關閉", 3500);
+    onlineWaitingOpponent = false;
+    document.getElementById("arenaLoading").classList.add("hidden");
+    const msg = evt.message || "雲端房間已關閉";
+    document.getElementById("peerDisconnectText").textContent = msg;
+    document.getElementById("peerDisconnectAlert").classList.remove("hidden");
+    showBanner(msg, 3500);
   }
 }
 
 function resetBattleUI() {
   stopTurnTimer();
   fighters.p1.ko = false; fighters.p2.ko = false;
+  document.getElementById("peerDisconnectAlert").classList.add("hidden");
   document.getElementById("onlineWaitBox").classList.add("hidden");
   document.getElementById("battleLog").innerHTML = "";
   document.getElementById("lastRoundBadge").textContent = "尚未出招";
@@ -1423,40 +1532,62 @@ async function startMatch() {
     const turnTimerSec = parseInt(document.getElementById("selTurnTimer").value || "30");
 
     if (selectedMode === "online_host") {
-      const resp = await fetch("/api/online/host", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          p1_name: document.getElementById("inpP1Name").value.trim() || "房主",
-          api_key: document.getElementById("inpApiKey").value.trim(),
-          use_mock: document.getElementById("chkMock").checked,
-          p1_stats: p1Stats, p2_stats: p2Stats,
-          turn_timer_sec: turnTimerSec,
-        })
-      });
-      const data = await resp.json();
-      if (!data.ok) { alert("開房失敗：" + data.error); btn.disabled = false; selectMode(selectedMode); return; }
-      onlineRole = "host"; onlineEventIdx = 0;
-      document.getElementById("displayRoomCode").textContent = data.room_code;
-      document.getElementById("waitStatusText").textContent = "等待對手輸入代碼加入中...";
-      document.getElementById("onlineWaitBox").classList.remove("hidden");
-      startOnlinePolling();
-      return;
+      startCloudWakeCountdown("正在喚醒雲端中繼站並建立房間");
+      try {
+        const resp = await fetch("/api/online/host", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            p1_name: document.getElementById("inpP1Name").value.trim() || "房主",
+            api_key: document.getElementById("inpApiKey").value.trim(),
+            use_mock: document.getElementById("chkMock").checked,
+            p1_stats: p1Stats, p2_stats: p2Stats,
+            turn_timer_sec: turnTimerSec,
+          })
+        });
+        const data = await resp.json();
+        stopCloudWakeCountdown();
+        if (!data.ok) { alert("開房失敗：" + data.error); btn.disabled = false; selectMode(selectedMode); return; }
+        document.getElementById("cloudDot").className = "status-dot ok";
+        document.getElementById("cloudStatusText").textContent = "雲端中繼站狀態：已喚醒並建立房間";
+        onlineRole = "host"; onlineEventIdx = 0;
+        document.getElementById("displayRoomCode").textContent = data.room_code;
+        document.getElementById("waitStatusText").textContent = "等待對手輸入代碼加入中...";
+        document.getElementById("onlineWaitBox").classList.remove("hidden");
+        startOnlinePolling();
+        return;
+      } catch (err) {
+        stopCloudWakeCountdown();
+        alert("連線雲端中繼站失敗：" + err);
+        btn.disabled = false; selectMode(selectedMode);
+        return;
+      }
     }
 
     if (selectedMode === "online_join") {
       const code = document.getElementById("inpRoomCode").value.trim().toUpperCase();
-      const resp = await fetch("/api/online/join", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ room_code: code, p2_name: document.getElementById("inpP2Name").value.trim() || "挑戰者" })
-      });
-      const data = await resp.json();
-      if (!data.ok) { alert("加入失敗：" + data.error); btn.disabled = false; selectMode(selectedMode); return; }
-      onlineRole = "client"; onlineEventIdx = 0;
-      document.getElementById("displayRoomCode").textContent = data.room_code;
-      document.getElementById("waitStatusText").textContent = "已連線至房間！等待房主同步開戰...";
-      document.getElementById("onlineWaitBox").classList.remove("hidden");
-      startOnlinePolling();
-      return;
+      startCloudWakeCountdown("正在連線雲端中繼站並加入房間");
+      try {
+        const resp = await fetch("/api/online/join", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ room_code: code, p2_name: document.getElementById("inpP2Name").value.trim() || "挑戰者" })
+        });
+        const data = await resp.json();
+        stopCloudWakeCountdown();
+        if (!data.ok) { alert("加入失敗：" + data.error); btn.disabled = false; selectMode(selectedMode); return; }
+        document.getElementById("cloudDot").className = "status-dot ok";
+        document.getElementById("cloudStatusText").textContent = "雲端中繼站狀態：已成功加入房間";
+        onlineRole = "client"; onlineEventIdx = 0;
+        document.getElementById("displayRoomCode").textContent = data.room_code;
+        document.getElementById("waitStatusText").textContent = "已連線至房間！等待房主同步開戰...";
+        document.getElementById("onlineWaitBox").classList.remove("hidden");
+        startOnlinePolling();
+        return;
+      } catch (err) {
+        stopCloudWakeCountdown();
+        alert("連線雲端中繼站失敗：" + err);
+        btn.disabled = false; selectMode(selectedMode);
+        return;
+      }
     }
 
     const resp = await fetch("/api/start", {

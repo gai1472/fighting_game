@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 ROOM_TTL_SECONDS = 3600
+PEER_OFFLINE_SECONDS = 25.0
 
 
 class RoomStore:
@@ -33,9 +34,13 @@ class RoomStore:
                 code = "".join(random.choice(ROOM_CHARS) for _ in range(4))
                 if code not in self.rooms:
                     cond = threading.Condition(self.lock)
+                    now = time.time()
                     self.rooms[code] = {
-                        "created_at": time.time(),
-                        "updated_at": time.time(),
+                        "created_at": now,
+                        "updated_at": now,
+                        "host_last_seen": now,
+                        "client_last_seen": None,
+                        "client_joined": False,
                         "cond": cond,
                         "host_inbox": [],
                         "client_inbox": [],
@@ -49,12 +54,55 @@ class RoomStore:
             self._cleanup_expired_locked()
             return code in self.rooms and not self.rooms[code]["closed"]
 
+    def join_room(self, code):
+        with self.lock:
+            self._cleanup_expired_locked()
+            room = self.rooms.get(code)
+            if not room or room["closed"]:
+                return False
+            now = time.time()
+            room["client_joined"] = True
+            room["client_last_seen"] = now
+            room["updated_at"] = now
+            return True
+
+    def touch_heartbeat(self, code, role):
+        with self.lock:
+            room = self.rooms.get(code)
+            if not room or room["closed"]:
+                return False
+            now = time.time()
+            room["updated_at"] = now
+            if role == "host":
+                room["host_last_seen"] = now
+            elif role == "client":
+                room["client_joined"] = True
+                room["client_last_seen"] = now
+            return True
+
+    def is_peer_offline(self, code, role):
+        with self.lock:
+            room = self.rooms.get(code)
+            if not room or not room.get("client_joined"):
+                return False
+            peer_key = "client_last_seen" if role == "host" else "host_last_seen"
+            last_seen = room.get(peer_key)
+            if last_seen is None:
+                return False
+            return (time.time() - last_seen) > PEER_OFFLINE_SECONDS
+
     def push_message(self, code, sender, payload):
         with self.lock:
             room = self.rooms.get(code)
             if not room or room["closed"]:
                 return False
-            room["updated_at"] = time.time()
+            now = time.time()
+            room["updated_at"] = now
+            if sender == "host":
+                room["host_last_seen"] = now
+            elif sender == "client":
+                room["client_joined"] = True
+                room["client_last_seen"] = now
             target_box = "client_inbox" if sender == "host" else "host_inbox"
             room[target_box].append(payload)
             room["cond"].notify_all()
@@ -67,12 +115,23 @@ class RoomStore:
             room = self.rooms.get(code)
             if not room:
                 return None
+            now = time.time()
+            if role == "host":
+                room["host_last_seen"] = now
+            elif role == "client":
+                room["client_joined"] = True
+                room["client_last_seen"] = now
             while not room[inbox_key] and not room["closed"]:
                 remaining = deadline - time.time()
                 if remaining <= 0:
                     break
                 room["cond"].wait(timeout=remaining)
-            room["updated_at"] = time.time()
+            now_after = time.time()
+            room["updated_at"] = now_after
+            if role == "host":
+                room["host_last_seen"] = now_after
+            elif role == "client":
+                room["client_last_seen"] = now_after
             msgs = list(room[inbox_key])
             room[inbox_key].clear()
             return msgs
@@ -129,7 +188,14 @@ class RelayHandler(BaseHTTPRequestHandler):
             if msgs is None:
                 self._send_json(404, {"ok": False, "error": "room not found"})
                 return
-            self._send_json(200, {"ok": True, "messages": msgs})
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "messages": msgs,
+                    "peer_offline": STORE.is_peer_offline(code, role),
+                },
+            )
             return
 
         self._send_json(404, {"ok": False, "error": "not found"})
@@ -145,10 +211,23 @@ class RelayHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/join":
             code = str(body.get("room", "")).strip().upper()
-            if not STORE.room_exists(code):
+            if not STORE.join_room(code):
                 self._send_json(404, {"ok": False, "error": "找不到該房間代碼或房間已關閉"})
                 return
             self._send_json(200, {"ok": True, "room": code})
+            return
+
+        if parsed.path == "/heartbeat":
+            code = str(body.get("room", "")).strip().upper()
+            role = str(body.get("role", "")).strip().lower()
+            ok = STORE.touch_heartbeat(code, role)
+            if not ok:
+                self._send_json(404, {"ok": False, "error": "room not found"})
+                return
+            self._send_json(
+                200,
+                {"ok": True, "peer_offline": STORE.is_peer_offline(code, role)},
+            )
             return
 
         if parsed.path == "/send":

@@ -109,16 +109,30 @@ class WebSessionManager:
     def _stop_online_locked(self):
         if self.online_stop_event is not None:
             self.online_stop_event.set()
-        if self.online_active and self.online_role == "host" and self.online_relay_url and self.online_room_code:
+        if self.online_active and self.online_relay_url and self.online_room_code:
             try:
                 fg._http_json(
                     "POST",
-                    f"{self.online_relay_url}/close",
-                    {"room": self.online_room_code},
-                    timeout=5.0,
+                    f"{self.online_relay_url}/send",
+                    {
+                        "room": self.online_room_code,
+                        "sender": self.online_role or "host",
+                        "payload": {"type": "web_peer_left", "message": "對手已離開房間，連線對戰結束。"},
+                    },
+                    timeout=3.0,
                 )
             except Exception:
                 pass
+            if self.online_role == "host":
+                try:
+                    fg._http_json(
+                        "POST",
+                        f"{self.online_relay_url}/close",
+                        {"room": self.online_room_code},
+                        timeout=3.0,
+                    )
+                except Exception:
+                    pass
         self.online_active = False
         self.online_role = None
         self.online_room_code = None
@@ -455,10 +469,11 @@ class WebSessionManager:
         return {"ok": True, "room_code": room_code, "role": "client", "relay_url": relay_url}
 
     def _online_poll_loop(self, relay_url, room_code, role, stop_ev):
+        peer_offline_notified = False
         while not stop_ev.is_set():
             try:
-                query = urllib.parse.urlencode({"room": room_code, "role": role, "timeout": "15"})
-                st, resp = fg._http_json("GET", f"{relay_url}/recv?{query}", timeout=25.0)
+                query = urllib.parse.urlencode({"room": room_code, "role": role, "timeout": "10"})
+                st, resp = fg._http_json("GET", f"{relay_url}/recv?{query}", timeout=20.0)
                 if stop_ev.is_set():
                     break
                 if st == 404:
@@ -466,6 +481,15 @@ class WebSessionManager:
                         self._push_local_event_locked({"type": "web_closed", "message": "雲端房間已關閉或連線結束。"})
                     break
                 if st == 200 and resp.get("ok"):
+                    if resp.get("peer_offline") and not peer_offline_notified:
+                        peer_offline_notified = True
+                        with self.lock:
+                            self._push_local_event_locked(
+                                {
+                                    "type": "web_peer_offline",
+                                    "message": "偵測到對手已斷線（超過 25 秒無回應），可返回主選單重新配對。",
+                                }
+                            )
                     for msg in resp.get("messages", []):
                         self._handle_relay_message(role, msg)
             except Exception:
@@ -511,6 +535,9 @@ class WebSessionManager:
         elif mtype == "web_pursuit":
             move = str(msg.get("move", "")).strip()
             threading.Thread(target=self._resolve_online_pursuit, args=("p2", move), daemon=True).start()
+        elif mtype == "web_peer_left":
+            with self.lock:
+                self._push_local_event_locked(msg)
         elif mtype == "web_taunt":
             taunt = str(msg.get("taunt", "")).strip()
             threading.Thread(target=self._resolve_online_finish, args=(taunt,), daemon=True).start()
@@ -647,6 +674,18 @@ class WebSessionManager:
                 "room_code": self.online_room_code,
             }
 
+    def online_ping_relay(self):
+        relay_url = str(self.config.relay_url or "").strip().rstrip("/")
+        if not relay_url:
+            return {"ok": False, "awake": False, "error": "未設定 relay_url"}
+        t0 = time.time()
+        try:
+            st, data = fg._http_json("GET", f"{relay_url}/health", timeout=6.0)
+            ms = int((time.time() - t0) * 1000)
+            return {"ok": True, "awake": (st == 200 and bool(data.get("ok"))), "latency_ms": ms}
+        except Exception:
+            return {"ok": True, "awake": False, "latency_ms": int((time.time() - t0) * 1000)}
+
     def online_leave(self):
         with self.lock:
             self._stop_online_locked()
@@ -716,6 +755,10 @@ def make_handler(session_mgr, config):
                 qs = parse_qs(parsed.query)
                 since = int(qs.get("since", ["0"])[0] or "0")
                 self._send_json(200, session_mgr.online_poll_events(since))
+                return
+
+            if path == "/api/online/ping":
+                self._send_json(200, session_mgr.online_ping_relay())
                 return
 
             self._send_json(404, {"ok": False, "error": "Not found"})
@@ -792,11 +835,13 @@ def run_web_self_test(config):
 
     def fake_http_json(method, url, body=None, timeout=30.0):
         parsed = urlparse(url)
+        if parsed.path == "/health":
+            return 200, {"ok": True, "service": "prompt-fighter-relay"}
         if parsed.path == "/create":
             return 200, {"ok": True, "room": store.create_room()}
         if parsed.path == "/join":
             code = str((body or {}).get("room", "")).upper()
-            return (200, {"ok": True, "room": code}) if store.room_exists(code) else (404, {"ok": False})
+            return (200, {"ok": True, "room": code}) if store.join_room(code) else (404, {"ok": False})
         if parsed.path == "/send":
             b = body or {}
             ok = store.push_message(str(b["room"]).upper(), b["sender"], b["payload"])
@@ -806,7 +851,10 @@ def run_web_self_test(config):
             code = qs.get("room", [""])[0].upper()
             role = qs.get("role", [""])[0]
             msgs = store.pop_messages(code, role, timeout=0.5)
-            return (200, {"ok": True, "messages": msgs}) if msgs is not None else (404, {"ok": False})
+            return (
+                200,
+                {"ok": True, "messages": msgs, "peer_offline": store.is_peer_offline(code, role)},
+            ) if msgs is not None else (404, {"ok": False})
         if parsed.path == "/close":
             store.close_room(str((body or {}).get("room", "")).upper())
             return 200, {"ok": True}
