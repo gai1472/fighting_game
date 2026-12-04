@@ -1,4 +1,5 @@
 import argparse
+import concurrent.futures
 import getpass
 import json
 import logging
@@ -27,6 +28,29 @@ except ImportError:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 VALID_ELEMENTS = ["火", "風", "雷", "水", "物理"]
+VALID_ANIM_STYLES = {"projectile", "uppercut", "rush", "slam", "slash", "beam", "trap", "lightning"}
+
+
+def infer_anim_style(text, element="物理"):
+    """依據招式名稱與描述關鍵字推斷動作動畫類型（作為 LLM 未輸出或保底時使用）。"""
+    t = (text or "").lower()
+    if any(k in t for k in ["摔", "打樁", "投", "壓", "墜", "隕石", "百貫", "羅生門", "大劇院"]):
+        return "slam"
+    if any(k in t for k in ["昇龍", "上勾", "腳刀", "天翔", "升空", "毒龍昇", "鬼燒"]):
+        return "uppercut"
+    if any(k in t for k in ["落雷", "放電", "雷擊", "閃電", "電弧", "天雷"]):
+        return "lightning"
+    if any(k in t for k in ["真空", "水柱", "光束", "雷射", "加農", "間歇泉", "火柱", "噴射", "叉炮"]):
+        return "beam"
+    if any(k in t for k in ["油", "煙", "霧", "陷阱", "地雷", "陣", "毒", "絲線", "引爆"]):
+        return "trap"
+    if any(k in t for k in ["斬", "刃", "劍", "刀", "爪", "扇", "月牙", "切"]):
+        return "slash"
+    if any(k in t for k in ["波", "球", "彈", "手刀", "射", "火球", "氣功"]):
+        return "projectile"
+    if any(k in t for k in ["衝", "突", "特快車", "爆迴", "百裂", "連擊", "旋風", "螺旋", "醉", "拳", "踢", "腳"]):
+        return "rush"
+    return {"火": "projectile", "水": "beam", "雷": "lightning", "風": "slash", "物理": "rush"}.get(element, "rush")
 ELEMENT_ADVANTAGE = {
     "火": "風",
     "風": "雷",
@@ -429,9 +453,14 @@ def clamp_move(move, config):
     sp_cost = max(config.min_sp_cost, min(config.max_sp_cost, sp_cost))
     description = str(move.get("description") or "凝聚力量向對手揮出攻擊。").strip()
 
+    anim_style = str(move.get("anim_style") or "").strip().lower()
+    if anim_style not in VALID_ANIM_STYLES:
+        anim_style = infer_anim_style(f"{name} {description}", element)
+
     result = {
         "move_name": name,
         "element": element,
+        "anim_style": anim_style,
         "damage": damage,
         "sp_cost": sp_cost,
         "description": description,
@@ -1080,6 +1109,10 @@ class FightingGameEngine:
         clean_input, forced_tier = parse_power_tier_tag(raw_input)
         t1_raw = self.task1_generate_move(player, clean_input)
         t2_final = self.task2_balance_arbiter(clean_input, t1_raw, forced_tier=forced_tier)
+        if not t2_final.get("anim_style") or t2_final["anim_style"] not in VALID_ANIM_STYLES:
+            t2_final["anim_style"] = t1_raw.get("anim_style") if t1_raw.get("anim_style") in VALID_ANIM_STYLES else infer_anim_style(f"{clean_input} {t2_final['move_name']} {t2_final['description']}", t2_final["element"])
+        elif t1_raw.get("anim_style") in VALID_ANIM_STYLES:
+            t2_final["anim_style"] = t1_raw["anim_style"]
         t2_final["is_guard"] = False
         t2_final["guard_cooldown_blocked"] = False
         return t1_raw, t2_final
@@ -1109,10 +1142,13 @@ class FightingGameEngine:
 
     def execute_round(self, p1_raw, p2_raw, p2_ai_thought=None):
         self.round_num += 1
-        self.broadcast(f"\n[第 {self.round_num} 回合結算] 正在解析雙方招式並送交平衡裁判審查...")
+        self.broadcast(f"\n[第 {self.round_num} 回合結算] 正在平行解析雙方招式並送交平衡裁判審查...")
 
-        p1_t1, p1_t2 = self._evaluate_move_pipeline(self.p1, p1_raw, allow_guard=True)
-        p2_t1, p2_t2 = self._evaluate_move_pipeline(self.p2, p2_raw, allow_guard=True)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(self._evaluate_move_pipeline, self.p1, p1_raw, True)
+            f2 = pool.submit(self._evaluate_move_pipeline, self.p2, p2_raw, True)
+            p1_t1, p1_t2 = f1.result()
+            p2_t1, p2_t2 = f2.result()
 
         p1_success = (self.p1.sp >= p1_t2["sp_cost"]) and (not p1_t2.get("guard_cooldown_blocked"))
         p2_success = (self.p2.sp >= p2_t2["sp_cost"]) and (not p2_t2.get("guard_cooldown_blocked"))
