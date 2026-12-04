@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prompt Fighter — LLM 街機格鬥場</title>
+<style>
+  :root {
+    --bg: #090d16;
+    --panel: #121827;
+    --panel-2: #1a2236;
+    --border: #2a3654;
+    --p1: #08d9d6;
+    --p2: #ff2e63;
+    --gold: #ffd166;
+    --text: #eef2ff;
+    --muted: #94a3b8;
+    --ok: #22c55e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top, #172038 0%, var(--bg) 65%);
+    color: var(--text);
+    font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  .container { max-width: 1120px; margin: 0 auto; }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 16px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; margin-bottom: 14px;
+  }
+  .brand { font-size: 20px; font-weight: 800; letter-spacing: 1px; }
+  .brand span { color: var(--gold); }
+  .top-actions { display: flex; gap: 8px; }
+  button {
+    cursor: pointer; border: none; border-radius: 8px; font-weight: 700;
+    font-family: inherit; transition: transform 0.12s, opacity 0.15s, box-shadow 0.15s;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-ghost {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    padding: 7px 12px; font-size: 13px;
+  }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+  .btn-primary {
+    background: linear-gradient(135deg, #ff2e63, #ff6b35);
+    color: #fff; padding: 11px 22px; font-size: 15px;
+    box-shadow: 0 4px 16px rgba(255, 46, 99, 0.35);
+  }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 22px rgba(255, 46, 99, 0.55); }
+  .btn-cyan {
+    background: linear-gradient(135deg, #08d9d6, #2563eb);
+    color: #04101f; padding: 10px 18px; font-size: 14px;
+  }
+
+  /* Setup Screen */
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; margin-bottom: 14px;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 820px) { .grid-2, .grid-4 { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input[type="text"], input[type="password"], input[type="number"], select {
+    width: 100%; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: #0c1220; color: var(--text);
+    font-size: 14px; font-family: inherit;
+  }
+  input:focus { outline: none; border-color: var(--p1); }
+  .mode-btn, .diff-card {
+    background: var(--panel-2); border: 2px solid var(--border); border-radius: 10px;
+    padding: 12px; text-align: left; color: var(--text); cursor: pointer;
+  }
+  .mode-btn.active, .diff-card.active {
+    border-color: var(--gold); background: rgba(255, 209, 102, 0.1);
+  }
+  .diff-card h4 { font-size: 15px; margin-bottom: 4px; color: var(--gold); }
+  .diff-card p { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+  /* HUD & Arena */
+  .hud {
+    display: grid; grid-template-columns: 1fr 110px 1fr; gap: 12px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 18px; margin-bottom: 12px;
+  }
+  .fighter-hud.right { text-align: right; }
+  .fighter-name { font-size: 17px; font-weight: 800; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .fighter-hud.right .fighter-name { flex-direction: row-reverse; }
+  .p1-color { color: var(--p1); }
+  .p2-color { color: var(--p2); }
+  .bar-wrap {
+    position: relative; height: 22px; background: #0a0f1c; border-radius: 999px;
+    overflow: hidden; border: 1px solid #2b3550; margin-bottom: 6px;
+  }
+  .bar-delay {
+    position: absolute; top: 0; bottom: 0; background: #ef4444;
+    transition: width 0.9s ease;
+  }
+  .bar-hp {
+    position: absolute; top: 0; bottom: 0;
+    transition: width 0.25s ease;
+  }
+  .p1-hp { left: 0; background: linear-gradient(90deg, #06b6d4, #22c55e); }
+  .p2-hp { right: 0; background: linear-gradient(270deg, #f43f5e, #f97316); }
+  .fighter-hud.right .bar-delay { right: 0; }
+  .fighter-hud.left .bar-delay { left: 0; }
+  .bar-label {
+    position: relative; z-index: 2; font-size: 12px; font-weight: 800;
+    line-height: 22px; padding: 0 10px; text-shadow: 0 1px 3px #000;
+  }
+  .sp-wrap { height: 14px; background: #0a0f1c; border-radius: 999px; overflow: hidden; border: 1px solid #26314a; position: relative; }
+  .bar-sp { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, #3b82f6, #a855f7); transition: width 0.35s ease; }
+  .fighter-hud.left .bar-sp { left: 0; }
+  .fighter-hud.right .bar-sp { right: 0; }
+  .sp-label { position: relative; z-index: 2; font-size: 11px; line-height: 14px; padding: 0 8px; font-weight: 700; }
+  .combo-pill {
+    display: inline-block; margin-top: 6px; font-size: 12px; padding: 3px 9px;
+    border-radius: 999px; background: rgba(255, 209, 102, 0.12); color: var(--gold);
+    border: 1px solid rgba(255, 209, 102, 0.35);
+  }
+  .round-badge { text-align: center; }
+  .round-badge .r-num { font-size: 26px; font-weight: 900; color: var(--gold); }
+  .round-badge .r-sub { font-size: 11px; color: var(--muted); }
+
+  .arena-wrap {
+    position: relative; border-radius: 14px; overflow: hidden;
+    border: 2px solid var(--border); margin-bottom: 12px; background: #060912;
+  }
+  #arena { display: block; width: 100%; height: 320px; }
+  .banner-overlay {
+    position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.92); border: 2px solid var(--gold);
+    color: var(--gold); padding: 8px 20px; border-radius: 999px;
+    font-weight: 900; font-size: 15px; letter-spacing: 0.5px;
+    box-shadow: 0 0 24px rgba(255, 209, 102, 0.45);
+    opacity: 0; transition: opacity 0.25s; pointer-events: none; white-space: nowrap;
+  }
+  .banner-overlay.show { opacity: 1; }
+
+  /* Controls */
+  .tier-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+  @media (max-width: 720px) { .tier-row { grid-template-columns: repeat(2, 1fr); } }
+  .tier-btn {
+    background: var(--panel-2); color: var(--text); border: 2px solid var(--border);
+    padding: 9px 8px; border-radius: 10px; text-align: center; font-size: 13px;
+  }
+  .tier-btn small { display: block; font-size: 11px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+  .tier-btn.active { border-color: var(--p1); background: rgba(8, 217, 214, 0.14); }
+  .tier-btn.guard-btn.active { border-color: var(--gold); background: rgba(255, 209, 102, 0.16); }
+  .move-row { display: flex; gap: 10px; }
+  .move-row input { flex: 1; }
+
+  /* Logs */
+  .log-box {
+    background: #0c1220; border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; max-height: 210px; overflow-y: auto; font-size: 13px; line-height: 1.65;
+  }
+  .log-entry { border-bottom: 1px dashed #24304a; padding-bottom: 8px; margin-bottom: 8px; }
+  .log-entry:last-child { border-bottom: none; margin-bottom: 0; }
+  .tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; margin-right: 4px; }
+  .tag-homage { background: rgba(255, 209, 102, 0.2); color: var(--gold); border: 1px solid var(--gold); }
+  .tag-adj { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+
+  /* Drawer & Modal */
+  .drawer {
+    position: fixed; top: 0; right: -420px; width: 400px; max-width: 92vw; height: 100vh;
+    background: var(--panel); border-left: 2px solid var(--border); padding: 18px;
+    overflow-y: auto; z-index: 50; transition: right 0.25s ease;
+    box-shadow: -8px 0 30px rgba(0, 0, 0, 0.6);
+  }
+  .drawer.open { right: 0; }
+  .char-item { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+  .char-item h5 { color: var(--gold); font-size: 13px; margin-bottom: 4px; }
+  .char-moves { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .chip {
+    background: #0c1220; border: 1px solid #334155; color: var(--text);
+    padding: 3px 8px; border-radius: 999px; font-size: 11px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--p1); color: var(--p1); }
+  .hidden { display: none !important; }
+  .pursuit-alert {
+    background: linear-gradient(90deg, rgba(255, 209, 102, 0.18), rgba(255, 46, 99, 0.2));
+    border: 2px solid var(--gold); border-radius: 10px; padding: 12px; margin-bottom: 10px;
+    font-weight: 700; color: var(--gold);
+  }
+  .review-pre {
+    white-space: pre-wrap; background: #0c1220; border: 1px solid var(--border);
+    padding: 16px; border-radius: 10px; font-size: 14px; line-height: 1.75; margin-top: 10px;
+  }
+  .coach-bubble {
+    margin-top: 12px; padding: 14px 18px; border-radius: 12px;
+    background: rgba(255, 46, 99, 0.14); border: 2px solid var(--p2);
+    font-size: 15px; font-weight: 700; color: #ffe4e6;
+  }
+  .taunt-bubble {
+    margin-top: 12px; padding: 14px 18px; border-radius: 12px;
+    background: rgba(255, 209, 102, 0.14); border: 2px solid var(--gold);
+    font-size: 15px; font-weight: 700; color: var(--gold);
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand">PROMPT <span>FIGHTER</span> <small style="font-size:12px;color:var(--muted);font-weight:500;">街機網頁版</small></div>
+    <div class="top-actions">
+      <button class="btn-ghost" id="btnSound" onclick="toggleSound()">音效：開</button>
+      <button class="btn-ghost" onclick="toggleDrawer()">34 角色經典圖鑑</button>
+      <button class="btn-ghost hidden" id="btnBackMenu" onclick="backToMenu()">返回主選單</button>
+    </div>
+  </header>
+
+  <!-- Setup Screen -->
+  <section id="setupScreen" class="card">
+    <h2 style="margin-bottom:14px;font-size:19px;">對戰設定</h2>
+    <div class="grid-2" style="margin-bottom:14px;">
+      <button class="mode-btn active" id="modePve" onclick="selectMode('pve')">
+        <div style="font-size:16px;font-weight:800;color:var(--p1);">單人挑戰 AI（PvE）</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">支援 C / B / A / S 四等級難度，敗北時觸發 AI 嘴砲技術講評</div>
+      </button>
+      <button class="mode-btn" id="modePvp" onclick="selectMode('local_pvp')">
+        <div style="font-size:16px;font-weight:800;color:var(--p2);">本機雙人對戰（Local PvP）</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">兩步驟秘密盲出、支援雙人強弱讓分設定與勝者勝利宣言</div>
+      </button>
+    </div>
+
+    <div id="pveDiffBox" style="margin-bottom:14px;">
+      <label>選擇 AI 對手強度等級</label>
+      <div class="grid-4" id="diffGrid"></div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:14px;">
+      <div>
+        <label>玩家 1 名稱</label>
+        <input type="text" id="inpP1Name" value="玩家1">
+      </div>
+      <div id="p2NameWrap" class="hidden">
+        <label>玩家 2 名稱</label>
+        <input type="text" id="inpP2Name" value="玩家2">
+      </div>
+    </div>
+
+    <div id="handicapBox" class="hidden" style="margin-bottom:14px;padding:12px;background:var(--panel-2);border-radius:10px;border:1px solid var(--border);">
+      <div style="font-size:13px;font-weight:700;color:var(--gold);margin-bottom:10px;">雙人個別數值（強弱讓分設定）</div>
+      <div class="grid-2">
+        <div>
+          <label>玩家 1（HP / 初始 SP / 每回合 SP 回復）</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+            <input type="number" id="p1Hp" value="500" min="100" max="2000">
+            <input type="number" id="p1Sp" value="100" min="0" max="100">
+            <input type="number" id="p1Regen" value="20" min="5" max="50">
+          </div>
+        </div>
+        <div>
+          <label>玩家 2（HP / 初始 SP / 每回合 SP 回復）</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+            <input type="number" id="p2Hp" value="500" min="100" max="2000">
+            <input type="number" id="p2Sp" value="100" min="0" max="100">
+            <input type="number" id="p2Regen" value="20" min="5" max="50">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="align-items:end;margin-bottom:16px;">
+      <div>
+        <label id="apiKeyLabel">OpenAI API Key（僅暫存於本機記憶體，不寫入硬碟）</label>
+        <input type="password" id="inpApiKey" placeholder="sk-proj-...">
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;padding-bottom:8px;">
+        <input type="checkbox" id="chkMock" style="width:18px;height:18px;">
+        <label for="chkMock" style="margin:0;color:var(--text);cursor:pointer;">離線試玩模式（免 API Key，使用模擬裁判體驗動畫）</label>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div style="font-size:12px;color:var(--muted);">屬性克制：火 &gt; 風 &gt; 雷 &gt; 水 &gt; 火（×1.25 / ×0.85）｜物理中立｜雙機雲端連線請使用指令列版模式 3/5</div>
+      <button class="btn-primary" id="btnStart" onclick="startMatch()">開始對戰 FIGHT!</button>
+    </div>
+  </section>
+
+  <!-- Battle Screen -->
+  <section id="battleScreen" class="hidden">
+    <div class="hud">
+      <div class="fighter-hud left">
+        <div class="fighter-name"><span class="p1-color" id="hudP1Name">P1</span><small id="hudP1Regen" style="color:var(--muted);font-size:11px;">+20 SP</small></div>
+        <div class="bar-wrap"><div class="bar-delay" id="p1Delay" style="width:100%;"></div><div class="bar-hp p1-hp" id="p1HpBar" style="width:100%;"></div><div class="bar-label" id="p1HpTxt">500 / 500</div></div>
+        <div class="sp-wrap"><div class="bar-sp" id="p1SpBar" style="width:100%;"></div><div class="sp-label" id="p1SpTxt">SP 100 / 100</div></div>
+        <div class="combo-pill" id="p1ComboPill">連招前置：無</div>
+      </div>
+
+      <div class="round-badge">
+        <div class="r-sub">ROUND</div>
+        <div class="r-num" id="hudRound">1</div>
+        <div class="r-sub" id="hudModeSub">PvE</div>
+      </div>
+
+      <div class="fighter-hud right">
+        <div class="fighter-name"><span class="p2-color" id="hudP2Name">P2</span><small id="hudP2Regen" style="color:var(--muted);font-size:11px;">+20 SP</small></div>
+        <div class="bar-wrap"><div class="bar-delay" id="p2Delay" style="width:100%;"></div><div class="bar-hp p2-hp" id="p2HpBar" style="width:100%;"></div><div class="bar-label" id="p2HpTxt">500 / 500</div></div>
+        <div class="sp-wrap"><div class="bar-sp" id="p2SpBar" style="width:100%;"></div><div class="sp-label" id="p2SpTxt">SP 100 / 100</div></div>
+        <div class="combo-pill" id="p2ComboPill">連招前置：無</div>
+      </div>
+    </div>
+
+    <div class="arena-wrap">
+      <canvas id="arena" width="1080" height="320"></canvas>
+      <div class="banner-overlay" id="arenaBanner"></div>
+    </div>
+
+    <!-- Action Controls -->
+    <div id="controlCard" class="card" style="padding:16px;">
+      <div id="pursuitAlert" class="pursuit-alert hidden"></div>
+      <div id="turnPrompt" style="font-size:14px;font-weight:700;margin-bottom:10px;color:var(--p1);"></div>
+      <div class="tier-row" id="tierRow">
+        <button class="tier-btn active" data-tier="輕" onclick="selectTier('輕')">1. 輕招<small>傷 30~55｜15~30 SP</small></button>
+        <button class="tier-btn" data-tier="中" onclick="selectTier('中')">2. 中招<small>傷 56~85｜31~50 SP</small></button>
+        <button class="tier-btn" data-tier="重" onclick="selectTier('重')">3. 重招<small>傷 86~110｜51~65 SP</small></button>
+        <button class="tier-btn" data-tier="必殺" onclick="selectTier('必殺')">4. 必殺技<small>傷 111~130｜66~80 SP</small></button>
+        <button class="tier-btn guard-btn" id="btnGuardTier" data-tier="guard" onclick="selectTier('guard')">5. 基礎防禦<small>耗 10 SP｜減傷 50%</small></button>
+      </div>
+      <div class="move-row">
+        <input type="text" id="inpMove" placeholder="輸入你的招式描述（例如：爆迴、月牙叉炮、波動拳，或點右上角開啟 34 角色圖鑑）" onkeydown="if(event.key==='Enter') submitAction()">
+        <button class="btn-primary" id="btnAction" onclick="submitAction()">出招！</button>
+      </div>
+    </div>
+
+    <!-- Post-Match Panel -->
+    <div id="resultCard" class="card hidden">
+      <h2 id="winnerTitle" style="font-size:22px;color:var(--gold);margin-bottom:8px;"></h2>
+      <div id="tauntInputBox" class="hidden" style="margin-bottom:12px;">
+        <label id="tauntPromptLabel">勝者勝利宣言（選填，送出後將顯示於雙方畫面並納入賽後戰報）：</label>
+        <div class="move-row">
+          <input type="text" id="inpTaunt" placeholder="想對對手喊一句話或嘲諷嗎？（留白直接產生戰報）">
+          <button class="btn-cyan" onclick="requestFinishReport()">送出並生成賽後戰報</button>
+        </div>
+      </div>
+      <div id="tauntDisplay" class="taunt-bubble hidden"></div>
+      <div id="coachDisplay" class="coach-bubble hidden"></div>
+      <div id="reviewLoading" style="color:var(--gold);margin-top:10px;" class="hidden">正在生成賽後深度戰報與嘴砲講評，請稍候...</div>
+      <div id="reviewOutput" class="review-pre hidden"></div>
+      <div id="savePaths" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
+      <div style="margin-top:14px;">
+        <button class="btn-primary" onclick="backToMenu()">再來一局（保留 API Key）</button>
+      </div>
+    </div>
+
+    <!-- Battle Log -->
+    <div class="card" style="padding:14px;">
+      <div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:8px;">實況戰報紀錄</div>
+      <div class="log-box" id="battleLog"></div>
+    </div>
+  </section>
+</div>
+
+<!-- 34-Character RAG Drawer -->
+<aside id="ragDrawer" class="drawer">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <h3 style="font-size:16px;color:var(--gold);">經典格鬥招式圖鑑（點招式自動帶入）</h3>
+    <button class="btn-ghost" onclick="toggleDrawer()">關閉</button>
+  </div>
+  <input type="text" id="drawerSearch" placeholder="搜尋角色或招式（如：傑米、桑吉爾夫、波動拳）" oninput="renderDrawer()" style="margin-bottom:12px;">
+  <div id="drawerList"></div>
+</aside>
+
+<script>
+let initData = null;
+let selectedMode = "pve";
+let selectedDiff = "B";
+let selectedTier = "輕";
+let gameState = null;
+let pvpStep = 1; // 1 = P1 input, 2 = P2 input
+let pvpP1Draft = "";
+let soundOn = true;
+let audioCtx = null;
+
+// Canvas animation state
+const canvas = document.getElementById("arena");
+const ctx = canvas.getContext("2d");
+let animTime = 0;
+let shakeMag = 0;
+let flashAlpha = 0;
+let flashColor = "#ffffff";
+const fighters = {
+  p1: { x: 240, baseX: 240, y: 235, color: "#08d9d6", accent: "#ffd166", hurt: 0, guard: 0, ko: false, facing: 1 },
+  p2: { x: 840, baseX: 840, y: 235, color: "#ff2e63", accent: "#a855f7", hurt: 0, guard: 0, ko: false, facing: -1 }
+};
+let particles = [];
+let beams = [];
+let floatTexts = [];
+
+function playSfx(type) {
+  if (!soundOn) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    if (type === "hit") {
+      osc.type = "sawtooth"; osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.16);
+      gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      osc.start(now); osc.stop(now + 0.18);
+    } else if (type === "heavy") {
+      osc.type = "square"; osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(32, now + 0.28);
+      gain.gain.setValueAtTime(0.24, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.start(now); osc.stop(now + 0.31);
+    } else if (type === "guard") {
+      osc.type = "triangle"; osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(310, now + 0.14);
+      gain.gain.setValueAtTime(0.16, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.start(now); osc.stop(now + 0.16);
+    } else if (type === "homage") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(523, now);
+      osc.frequency.setValueAtTime(659, now + 0.08);
+      osc.frequency.setValueAtTime(784, now + 0.16);
+      osc.frequency.setValueAtTime(1046, now + 0.24);
+      gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      osc.start(now); osc.stop(now + 0.43);
+    } else if (type === "ko") {
+      osc.type = "sawtooth"; osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.65);
+      gain.gain.setValueAtTime(0.28, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+      osc.start(now); osc.stop(now + 0.7);
+    }
+  } catch (e) {}
+}
+
+function toggleSound() {
+  soundOn = !soundOn;
+  document.getElementById("btnSound").textContent = soundOn ? "音效：開" : "音效：關";
+}
+
+function toggleDrawer() {
+  document.getElementById("ragDrawer").classList.toggle("open");
+}
+
+function showBanner(text, ms = 2600) {
+  const el = document.getElementById("arenaBanner");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove("show"), ms);
+}
+
+function elemColor(elem) {
+  return { "火": "#ff5722", "水": "#06b6d4", "雷": "#facc15", "風": "#34d399", "物理": "#e2e8f0" }[elem] || "#e2e8f0";
+}
+
+function spawnAttackFX(fromKey, toKey, elem, dmg, isGuard, homage) {
+  const atk = fighters[fromKey];
+  const def = fighters[toKey];
+  if (isGuard) {
+    atk.guard = 1.0;
+    playSfx("guard");
+    floatTexts.push({ x: atk.x, y: atk.y - 95, text: "GUARD!", color: "#ffd166", life: 1.0 });
+    return;
+  }
+  if (dmg <= 0) return;
+
+  const col = elemColor(elem);
+  atk.x = atk.baseX + atk.facing * 120;
+  beams.push({ x1: atk.baseX + atk.facing * 60, y1: atk.y - 45, x2: def.baseX, y2: def.y - 45, color: col, elem, life: 1.0 });
+  for (let i = 0; i < 28; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 2 + Math.random() * 6;
+    particles.push({ x: def.baseX, y: def.y - 45, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.5, color: col, size: 3 + Math.random() * 4, life: 1.0 });
+  }
+  def.hurt = 1.0;
+  shakeMag = dmg >= 110 ? 14 : 7;
+  if (elem === "雷" || dmg >= 130) { flashAlpha = 0.35; flashColor = col; }
+  floatTexts.push({ x: def.baseX, y: def.y - 105, text: `-${dmg}!`, color: dmg >= 120 ? "#ffd166" : "#ff4d6d", life: 1.2 });
+  if (homage) {
+    playSfx("homage");
+    showBanner(`★ 經典致敬！${homage} ★`, 3400);
+  } else {
+    playSfx(dmg >= 100 ? "heavy" : "hit");
+  }
+}
+
+function drawFighter(f, t) {
+  const bob = f.ko ? 0 : Math.sin(t * 4 + (f.facing > 0 ? 0 : 1.5)) * 4;
+  ctx.save();
+  ctx.translate(f.x, f.y + bob);
+  if (f.ko) {
+    ctx.rotate(-f.facing * Math.PI / 2.2);
+    ctx.translate(0, 35);
+  }
+  const bodyCol = f.hurt > 0.2 ? "#ffffff" : f.color;
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
+  ctx.beginPath(); ctx.ellipse(0, 48 - bob, 36, 10, 0, 0, Math.PI * 2); ctx.fill();
+
+  // Legs
+  ctx.strokeStyle = bodyCol; ctx.lineWidth = 10; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(-6, 5); ctx.lineTo(-22, 44); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(6, 5); ctx.lineTo(24, 44); ctx.stroke();
+
+  // Torso
+  ctx.fillStyle = bodyCol;
+  ctx.beginPath(); ctx.roundRect(-18, -46, 36, 54, 10); ctx.fill();
+
+  // Sash / Belt
+  ctx.fillStyle = f.accent;
+  ctx.fillRect(-18, -4, 36, 7);
+
+  // Arms
+  ctx.strokeStyle = bodyCol; ctx.lineWidth = 9;
+  const punchReach = f.x !== f.baseX ? 34 : 18;
+  ctx.beginPath(); ctx.moveTo(f.facing * 10, -34); ctx.lineTo(f.facing * (punchReach + 16), -26); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-f.facing * 10, -34); ctx.lineTo(-f.facing * 20, -16); ctx.stroke();
+
+  // Head & Headband
+  ctx.fillStyle = bodyCol;
+  ctx.beginPath(); ctx.arc(0, -64, 17, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = f.accent;
+  ctx.fillRect(-17, -71, 34, 6);
+  // Flowing headband tail
+  ctx.strokeStyle = f.accent; ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-f.facing * 16, -68);
+  ctx.quadraticCurveTo(-f.facing * 36, -74 + Math.sin(t * 7) * 6, -f.facing * 48, -60 + Math.cos(t * 6) * 5);
+  ctx.stroke();
+
+  // Guard Hexagon Shield
+  if (f.guard > 0.05) {
+    ctx.strokeStyle = `rgba(255, 209, 102, ${f.guard})`;
+    ctx.fillStyle = `rgba(255, 209, 102, ${f.guard * 0.22})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i;
+      const sx = f.facing * 44 + Math.cos(a) * 34;
+      const sy = -30 + Math.sin(a) * 48;
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function renderLoop() {
+  animTime += 0.016;
+  ctx.save();
+  if (shakeMag > 0.2) {
+    ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
+    shakeMag *= 0.86;
+  } else {
+    shakeMag = 0;
+  }
+
+  // Background Dojo / Cyber Arena
+  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  grad.addColorStop(0, "#0d1326"); grad.addColorStop(0.7, "#131c35"); grad.addColorStop(1, "#080c16");
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Spotlights
+  ctx.fillStyle = "rgba(8, 217, 214, 0.06)";
+  ctx.beginPath(); ctx.moveTo(240, 0); ctx.lineTo(80, 320); ctx.lineTo(420, 320); ctx.fill();
+  ctx.fillStyle = "rgba(255, 46, 99, 0.06)";
+  ctx.beginPath(); ctx.moveTo(840, 0); ctx.lineTo(660, 320); ctx.lineTo(1000, 320); ctx.fill();
+
+  // Floor Grid
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, 275); ctx.lineTo(canvas.width, 275); ctx.stroke();
+  for (let gx = 40; gx < canvas.width; gx += 80) {
+    ctx.beginPath(); ctx.moveTo(gx, 275); ctx.lineTo(gx + (gx - 540) * 0.3, 320); ctx.stroke();
+  }
+
+  // Smooth fighter return
+  for (const key of ["p1", "p2"]) {
+    const f = fighters[key];
+    f.x += (f.baseX - f.x) * 0.12;
+    if (f.hurt > 0) f.hurt = Math.max(0, f.hurt - 0.04);
+    if (f.guard > 0) f.guard = Math.max(0, f.guard - 0.02);
+    drawFighter(f, animTime);
+  }
+
+  // Beams
+  beams = beams.filter(b => b.life > 0.03);
+  for (const b of beams) {
+    ctx.save();
+    ctx.globalAlpha = b.life;
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = b.elem === "雷" ? 5 : 14 * b.life;
+    ctx.shadowBlur = 18; ctx.shadowColor = b.color;
+    ctx.beginPath();
+    ctx.moveTo(b.x1, b.y1);
+    if (b.elem === "雷") {
+      for (let s = 1; s <= 6; s++) {
+        const lx = b.x1 + (b.x2 - b.x1) * (s / 7);
+        const ly = b.y1 + (Math.random() - 0.5) * 44;
+        ctx.lineTo(lx, ly);
+      }
+    }
+    ctx.lineTo(b.x2, b.y2);
+    ctx.stroke();
+    ctx.restore();
+    b.life -= 0.05;
+  }
+
+  // Particles
+  particles = particles.filter(p => p.life > 0.02);
+  for (const p of particles) {
+    ctx.save();
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life -= 0.03;
+  }
+
+  // Floating Damage Numbers
+  floatTexts = floatTexts.filter(ft => ft.life > 0.02);
+  for (const ft of floatTexts) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, ft.life * 1.4);
+    ctx.font = "900 32px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = ft.color;
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
+    ctx.strokeText(ft.text, ft.x, ft.y);
+    ctx.fillText(ft.text, ft.x, ft.y);
+    ctx.restore();
+    ft.y -= 1.2; ft.life -= 0.02;
+  }
+
+  if (flashAlpha > 0.01) {
+    ctx.fillStyle = flashColor;
+    ctx.globalAlpha = flashAlpha;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    flashAlpha *= 0.85;
+  }
+
+  ctx.restore();
+  requestAnimationFrame(renderLoop);
+}
+
+async function boot() {
+  const resp = await fetch("/api/init");
+  initData = await resp.json();
+  const grid = document.getElementById("diffGrid");
+  grid.innerHTML = "";
+  for (const lv of ["C", "B", "A", "S"]) {
+    const info = initData.pve_difficulties[lv];
+    if (!info) continue;
+    const div = document.createElement("button");
+    div.className = "diff-card" + (lv === selectedDiff ? " active" : "");
+    div.dataset.lv = lv;
+    div.onclick = () => selectDiff(lv);
+    div.innerHTML = `<h4>[${lv}] ${info.title.split("｜")[1] || info.title}</h4><p>${info.summary}</p>`;
+    grid.appendChild(div);
+  }
+  if (initData.has_cached_key) {
+    document.getElementById("apiKeyLabel").textContent = "OpenAI API Key（已偵測到環境變數或快取金鑰，留白即可沿用）";
+  }
+  renderDrawer();
+  renderLoop();
+}
+
+function renderDrawer() {
+  if (!initData) return;
+  const q = (document.getElementById("drawerSearch").value || "").trim().toLowerCase();
+  const list = document.getElementById("drawerList");
+  list.innerHTML = "";
+  for (const ch of initData.classic_characters) {
+    const hay = `${ch.game} ${ch.character} ${ch.style} ${ch.moves.join(" ")}`.toLowerCase();
+    if (q && !hay.includes(q)) continue;
+    const item = document.createElement("div");
+    item.className = "char-item";
+    const movesHtml = ch.moves.filter(m => /[\u4e00-\u9fff]/.test(m)).map(m =>
+      `<span class="chip" onclick="pickMove('${m.replace(/'/g, "")}')">${m}</span>`
+    ).join("");
+    item.innerHTML = `<h5>${ch.game}｜${ch.character}</h5><div style="font-size:11px;color:var(--muted);">${ch.style}</div><div class="char-moves">${movesHtml}</div>`;
+    list.appendChild(item);
+  }
+}
+
+function pickMove(name) {
+  const inp = document.getElementById("inpMove");
+  inp.value = name;
+  inp.focus();
+  toggleDrawer();
+}
+
+function selectMode(m) {
+  selectedMode = m;
+  document.getElementById("modePve").classList.toggle("active", m === "pve");
+  document.getElementById("modePvp").classList.toggle("active", m === "local_pvp");
+  document.getElementById("pveDiffBox").classList.toggle("hidden", m !== "pve");
+  document.getElementById("p2NameWrap").classList.toggle("hidden", m !== "local_pvp");
+  document.getElementById("handicapBox").classList.toggle("hidden", m !== "local_pvp");
+}
+
+function selectDiff(lv) {
+  selectedDiff = lv;
+  document.querySelectorAll(".diff-card").forEach(el => el.classList.toggle("active", el.dataset.lv === lv));
+}
+
+function selectTier(tier) {
+  selectedTier = tier;
+  document.querySelectorAll(".tier-btn").forEach(el => el.classList.toggle("active", el.dataset.tier === tier));
+  const inp = document.getElementById("inpMove");
+  if (tier === "guard") {
+    inp.value = "基礎防禦（本回合承受傷害減半）";
+    inp.disabled = true;
+  } else {
+    if (inp.disabled) inp.value = "";
+    inp.disabled = false;
+    inp.focus();
+  }
+}
+
+async function startMatch() {
+  const btn = document.getElementById("btnStart");
+  btn.disabled = true; btn.textContent = "啟動中...";
+  try {
+    const body = {
+      mode: selectedMode,
+      ai_difficulty: selectedDiff,
+      p1_name: document.getElementById("inpP1Name").value.trim() || "玩家1",
+      p2_name: document.getElementById("inpP2Name").value.trim() || "玩家2",
+      api_key: document.getElementById("inpApiKey").value.trim(),
+      use_mock: document.getElementById("chkMock").checked,
+      p1_stats: {
+        hp: parseInt(document.getElementById("p1Hp").value || "500"),
+        sp: parseInt(document.getElementById("p1Sp").value || "100"),
+        sp_regen: parseInt(document.getElementById("p1Regen").value || "20"),
+      },
+      p2_stats: {
+        hp: parseInt(document.getElementById("p2Hp").value || "500"),
+        sp: parseInt(document.getElementById("p2Sp").value || "100"),
+        sp_regen: parseInt(document.getElementById("p2Regen").value || "20"),
+      }
+    };
+    const resp = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await resp.json();
+    if (!data.ok) { alert("啟動失敗：" + data.error); return; }
+
+    gameState = data.state;
+    pvpStep = 1; pvpP1Draft = "";
+    fighters.p1.ko = false; fighters.p2.ko = false;
+    document.getElementById("battleLog").innerHTML = "";
+    document.getElementById("setupScreen").classList.add("hidden");
+    document.getElementById("battleScreen").classList.remove("hidden");
+    document.getElementById("btnBackMenu").classList.remove("hidden");
+    document.getElementById("resultCard").classList.add("hidden");
+    document.getElementById("controlCard").classList.remove("hidden");
+    updateHUD();
+    showBanner("ROUND 1 — FIGHT!", 1800);
+  } finally {
+    btn.disabled = false; btn.textContent = "開始對戰 FIGHT!";
+  }
+}
+
+function updateHUD() {
+  const s = gameState;
+  if (!s) return;
+  document.getElementById("hudRound").textContent = s.is_game_over ? "KO" : (s.round_num + 1);
+  document.getElementById("hudModeSub").textContent = s.mode === "pve" ? `PvE [${s.ai_difficulty}]` : "Local PvP";
+
+  for (const [k, p] of [["p1", s.p1], ["p2", s.p2]]) {
+    document.getElementById(`hud${k.toUpperCase()}Name`).textContent = p.name;
+    document.getElementById(`hud${k.toUpperCase()}Regen`).textContent = `+${p.sp_regen} SP/回合`;
+    const hpPct = Math.max(0, Math.min(100, (p.hp / p.max_hp) * 100));
+    const spPct = Math.max(0, Math.min(100, (p.sp / p.max_sp) * 100));
+    document.getElementById(`${k}HpBar`).style.width = hpPct + "%";
+    document.getElementById(`${k}Delay`).style.width = hpPct + "%";
+    document.getElementById(`${k}HpTxt`).textContent = `${p.hp} / ${p.max_hp}`;
+    document.getElementById(`${k}SpBar`).style.width = spPct + "%";
+    document.getElementById(`${k}SpTxt`).textContent = `SP ${p.sp} / ${p.max_sp}`;
+    document.getElementById(`${k}ComboPill`).textContent = `連招前置：${p.last_move}`;
+    fighters[k].ko = p.hp <= 0;
+  }
+
+  const pursuitBox = document.getElementById("pursuitAlert");
+  const guardBtn = document.getElementById("btnGuardTier");
+  const activePlayer = s.pending_pursuit
+    ? s[s.pending_pursuit]
+    : (s.mode === "local_pvp" && pvpStep === 2 ? s.p2 : s.p1);
+
+  if (s.pending_pursuit) {
+    pursuitBox.classList.remove("hidden");
+    pursuitBox.textContent = `★ 精神力枯竭觸發！【${activePlayer.name}】獲得一次無條件免費追擊（0 SP，對手無法防禦），請選力道 1~4！`;
+    guardBtn.disabled = true;
+    if (selectedTier === "guard") selectTier("必殺");
+  } else {
+    pursuitBox.classList.add("hidden");
+    guardBtn.disabled = activePlayer.last_action_was_guard;
+    guardBtn.querySelector("small").textContent = activePlayer.last_action_was_guard ? "冷卻中不可選" : "耗 10 SP｜減傷 50%";
+    if (activePlayer.last_action_was_guard && selectedTier === "guard") selectTier("輕");
+  }
+
+  const promptEl = document.getElementById("turnPrompt");
+  if (s.pending_pursuit) {
+    promptEl.textContent = `[${activePlayer.name} 免費追擊] 請選擇力道並描述終結招式：`;
+  } else if (s.mode === "local_pvp") {
+    promptEl.textContent = pvpStep === 1
+      ? `[${s.p1.name} 秘密輸入中] 請 ${s.p2.name} 暫時別看螢幕，選力道並輸入招式：`
+      : `[${s.p2.name} 秘密輸入中] ${s.p1.name} 已鎖定招式！請選力道並輸入招式：`;
+  } else {
+    promptEl.textContent = `[${s.p1.name}] 請先選擇力道編號，再輸入招式描述：`;
+  }
+}
+
+function appendLog(html) {
+  const box = document.getElementById("battleLog");
+  const div = document.createElement("div");
+  div.className = "log-entry";
+  div.innerHTML = html;
+  box.prepend(div);
+}
+
+async function submitAction() {
+  if (!gameState || gameState.is_game_over) return;
+  const inp = document.getElementById("inpMove");
+  const moveStr = selectedTier === "guard" ? "guard" : `[${selectedTier}] ${inp.value.trim()}`;
+  if (selectedTier !== "guard" && !inp.value.trim()) {
+    alert("請輸入招式描述！");
+    return;
+  }
+
+  // Local PvP two-step blind input
+  if (gameState.mode === "local_pvp" && !gameState.pending_pursuit && pvpStep === 1) {
+    pvpP1Draft = moveStr;
+    pvpStep = 2;
+    inp.value = "";
+    selectTier("輕");
+    updateHUD();
+    showBanner(`${gameState.p1.name} 已鎖定招式！換 ${gameState.p2.name}`, 1800);
+    return;
+  }
+
+  const btn = document.getElementById("btnAction");
+  btn.disabled = true; btn.textContent = "AI 結算中...";
+  try {
+    if (gameState.pending_pursuit) {
+      const attackerKey = gameState.pending_pursuit;
+      const defenderKey = attackerKey === "p1" ? "p2" : "p1";
+      const resp = await fetch("/api/pursuit", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ move: moveStr })
+      });
+      const data = await resp.json();
+      if (!data.ok) { alert(data.error); return; }
+      gameState = data.state;
+      const ep = data.pursuit;
+      spawnAttackFX(attackerKey, defenderKey, ep.task2_arbiter.element, ep.final_damage_dealt, false, "");
+      appendLog(`<b style="color:var(--gold)">[免費追擊]</b> ${ep.attacker} 使出 <b>${ep.task2_arbiter.move_name}</b>（${ep.task2_arbiter.element}）=> 造成 <b>${ep.final_damage_dealt}</b> 點傷害！<br><span style="color:var(--muted)">${ep.narration}</span>`);
+    } else {
+      const body = gameState.mode === "local_pvp"
+        ? { p1_move: pvpP1Draft, p2_move: moveStr }
+        : { p1_move: moveStr };
+      const resp = await fetch("/api/round", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await resp.json();
+      if (!data.ok) { alert(data.error); return; }
+      gameState = data.state;
+      pvpStep = 1; pvpP1Draft = "";
+
+      const r = data.round_record;
+      const m1 = r.p1.task2_arbiter, m2 = r.p2.task2_arbiter;
+      spawnAttackFX("p1", "p2", m1.element, r.p1.final_damage_dealt, m1.is_guard && r.p1.cast_success, r.p1.classic_homage);
+      setTimeout(() => {
+        spawnAttackFX("p2", "p1", m2.element, r.p2.final_damage_dealt, m2.is_guard && r.p2.cast_success, r.p2.classic_homage);
+      }, 360);
+
+      const h1 = r.p1.classic_homage ? `<span class="tag tag-homage">★ ${r.p1.classic_homage}</span>` : "";
+      const h2 = r.p2.classic_homage ? `<span class="tag tag-homage">★ ${r.p2.classic_homage}</span>` : "";
+      const a1 = m1.adjusted ? `<span class="tag tag-adj">裁判修正</span>` : "";
+      const a2 = m2.adjusted ? `<span class="tag tag-adj">裁判修正</span>` : "";
+      let html = `<b>第 ${r.round} 回合</b>｜${r.clash_narration}<br>`
+        + `• <span class="p1-color">${gameState.p1.name}</span>：${m1.move_name}（${m1.element}，SP ${m1.sp_cost}）${a1}${h1} => <b>${r.p1.final_damage_dealt} 傷</b>（Tier ${r.p1.combo_tier}）<br>`
+        + `• <span class="p2-color">${gameState.p2.name}</span>：${m2.move_name}（${m2.element}，SP ${m2.sp_cost}）${a2}${h2} => <b>${r.p2.final_damage_dealt} 傷</b>（Tier ${r.p2.combo_tier}）`;
+      if (r.exhaustion_pursuit) {
+        const ep = r.exhaustion_pursuit;
+        setTimeout(() => spawnAttackFX("p2", "p1", ep.task2_arbiter.element, ep.final_damage_dealt, false, ""), 760);
+        html += `<br><b style="color:var(--gold)">[精神力枯竭追擊]</b> ${ep.attacker} 免費使出 ${ep.task2_arbiter.move_name} => <b>${ep.final_damage_dealt} 傷</b>！`;
+      }
+      appendLog(html);
+    }
+
+    inp.value = "";
+    selectTier("輕");
+    updateHUD();
+
+    if (gameState.is_game_over) {
+      playSfx("ko");
+      showBanner("K.O.!! 比賽結束！", 4000);
+      enterResultPhase();
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = "出招！";
+  }
+}
+
+function enterResultPhase() {
+  document.getElementById("controlCard").classList.add("hidden");
+  document.getElementById("resultCard").classList.remove("hidden");
+  document.getElementById("tauntDisplay").classList.add("hidden");
+  document.getElementById("coachDisplay").classList.add("hidden");
+  document.getElementById("reviewOutput").classList.add("hidden");
+  document.getElementById("savePaths").textContent = "";
+
+  const s = gameState;
+  const isDraw = s.p1.hp <= 0 && s.p2.hp <= 0;
+  const winnerName = isDraw ? "平手（雙方同歸於盡）" : (s.p1.hp > 0 ? s.p1.name : s.p2.name);
+  document.getElementById("winnerTitle").textContent = `比賽結束！勝者：${winnerName}`;
+
+  if (s.mode === "local_pvp" && !isDraw) {
+    document.getElementById("tauntInputBox").classList.remove("hidden");
+    document.getElementById("inpTaunt").value = "";
+  } else {
+    document.getElementById("tauntInputBox").classList.add("hidden");
+    requestFinishReport();
+  }
+}
+
+async function requestFinishReport() {
+  document.getElementById("tauntInputBox").classList.add("hidden");
+  document.getElementById("reviewLoading").classList.remove("hidden");
+  const taunt = document.getElementById("inpTaunt").value.trim();
+  const resp = await fetch("/api/finish", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ winner_taunt: taunt })
+  });
+  const data = await resp.json();
+  document.getElementById("reviewLoading").classList.add("hidden");
+  if (!data.ok) { alert("生成戰報失敗：" + data.error); return; }
+
+  if (data.winner_taunt && data.winner_taunt.text) {
+    const tb = document.getElementById("tauntDisplay");
+    tb.textContent = `【勝者勝利宣言】${data.winner_taunt.from} 對 ${data.winner_taunt.to} 喊話：「${data.winner_taunt.text}」`;
+    tb.classList.remove("hidden");
+  }
+  if (data.defeat_coaching_comment) {
+    const cb = document.getElementById("coachDisplay");
+    cb.textContent = `【${gameState.p2.name} 給你的改進建議】「${data.defeat_coaching_comment}」`;
+    cb.classList.remove("hidden");
+  }
+  const rev = document.getElementById("reviewOutput");
+  rev.textContent = data.review_text;
+  rev.classList.remove("hidden");
+  document.getElementById("savePaths").textContent = `已自動存檔：${data.state_path} ｜ ${data.review_path}`;
+}
+
+function backToMenu() {
+  document.getElementById("battleScreen").classList.add("hidden");
+  document.getElementById("setupScreen").classList.remove("hidden");
+  document.getElementById("btnBackMenu").classList.add("hidden");
+}
+
+boot();
+</script>
+</body>
+</html>

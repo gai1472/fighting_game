@@ -60,6 +60,20 @@ Prompt Fighter 是一款結合多階段大型語言模型（LLM）思維鏈的�
 ```powershell
 cd C:\Users\jetts\Desktop\IAI\hw5\lab2_2_fighting_game
 pip install -r requirements.txt
+```
+
+#### 方式一：街機網頁版（推薦，含 Canvas 2D 格鬥動畫、血條特效、合成音效與 34 角色圖鑑抽屜）
+
+```powershell
+python web_app.py
+```
+
+* 執行後自動開啟瀏覽器（`http://127.0.0.1:8000`），無須安裝任何額外前端或 GUI 套件。
+* 支援 PvE（`C / B / A / S` 四等級）、本機雙人盲出 PvP（含雙人讓分設定與勝者宣言）、以及免 API Key 的「離線試玩模式」。
+
+#### 方式二：指令列完整版（支援雙機雲端 4 碼房間連線）
+
+```powershell
 python fighting_game.py
 ```
 
