@@ -1,4 +1,5 @@
 import argparse
+import concurrent.futures
 import json
 import os
 import sys
@@ -28,6 +29,12 @@ class WebSessionManager:
         self.pending_round_record = None
         self.pending_pursuit_attacker = None  # "p1" | "p2" | None
         self.match_finished = False
+        self.turn_timer_sec = 0  # PvP 回合輸入倒數（0 表示不限時）
+
+        # PvE 背景預先思考 AI 招式（趁玩家打字空檔先跑完 Task 4 + Task 1/2）
+        self.ai_prefetch_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self.ai_prefetch_future = None
+        self.ai_prefetch_meta = None  # (engine_id, target_round)
 
         # Online Web PvP state (via Render HTTP Long-Polling Relay)
         self.online_active = False
@@ -71,7 +78,33 @@ class WebSessionManager:
             "match_finished": self.match_finished,
             "online_role": self.online_role,
             "room_code": self.online_room_code,
+            "turn_timer_sec": self.turn_timer_sec,
         }
+
+    def _clear_ai_prefetch_locked(self):
+        self.ai_prefetch_future = None
+        self.ai_prefetch_meta = None
+
+    def _schedule_ai_prefetch_locked(self):
+        self._clear_ai_prefetch_locked()
+        eng = self.engine
+        if not eng or eng.mode != "pve" or eng.is_game_over() or self.pending_pursuit_attacker:
+            return
+        target_round = eng.round_num + 1
+        eng_id = id(eng)
+
+        def _worker():
+            ai_out = eng.task4_ai_fighter(eng.p2, eng.p1, "正規同時交鋒")
+            p2_raw = ai_out["move_text"]
+            p2_eval = eng._evaluate_move_pipeline(eng.p2, p2_raw, True)
+            return {
+                "p2_raw": p2_raw,
+                "p2_ai_thought": ai_out["tactical_thought"],
+                "p2_eval": p2_eval,
+            }
+
+        self.ai_prefetch_meta = (eng_id, target_round)
+        self.ai_prefetch_future = self.ai_prefetch_pool.submit(_worker)
 
     def _stop_online_locked(self):
         if self.online_stop_event is not None:
@@ -163,6 +196,14 @@ class WebSessionManager:
             self.pending_round_record = None
             self.pending_pursuit_attacker = None
             self.match_finished = False
+            if mode == "local_pvp":
+                try:
+                    self.turn_timer_sec = max(0, min(180, int(payload.get("turn_timer_sec", 30))))
+                except (ValueError, TypeError):
+                    self.turn_timer_sec = 30
+            else:
+                self.turn_timer_sec = 0
+            self._schedule_ai_prefetch_locked()
             return {"ok": True, "state": self._snapshot()}
 
     def _finish_round_tail(self, record):
@@ -180,6 +221,7 @@ class WebSessionManager:
         fg.write_json(eng.state_path, eng.match_state)
         self.pending_round_record = None
         self.pending_pursuit_attacker = None
+        self._schedule_ai_prefetch_locked()
 
     def play_round(self, payload):
         with self.lock:
@@ -196,16 +238,34 @@ class WebSessionManager:
                 raise ValueError("玩家 1 招式不可空白")
 
             p2_ai_thought = None
+            p2_prefetched_eval = None
             if eng.mode == "pve":
-                ai_out = eng.task4_ai_fighter(eng.p2, eng.p1, "正規同時交鋒")
-                p2_raw = ai_out["move_text"]
-                p2_ai_thought = ai_out["tactical_thought"]
+                fut = None
+                if self.ai_prefetch_future is not None and self.ai_prefetch_meta == (id(eng), eng.round_num + 1):
+                    fut = self.ai_prefetch_future
+                self._clear_ai_prefetch_locked()
+                if fut is not None:
+                    try:
+                        pre = fut.result()
+                        p2_raw = pre["p2_raw"]
+                        p2_ai_thought = pre["p2_ai_thought"]
+                        p2_prefetched_eval = pre["p2_eval"]
+                    except Exception:
+                        ai_out = eng.task4_ai_fighter(eng.p2, eng.p1, "正規同時交鋒")
+                        p2_raw = ai_out["move_text"]
+                        p2_ai_thought = ai_out["tactical_thought"]
+                else:
+                    ai_out = eng.task4_ai_fighter(eng.p2, eng.p1, "正規同時交鋒")
+                    p2_raw = ai_out["move_text"]
+                    p2_ai_thought = ai_out["tactical_thought"]
             else:
                 p2_raw = str(payload.get("p2_move", "")).strip()
                 if not p2_raw:
                     raise ValueError("玩家 2 招式不可空白")
 
-            record, exhaustion_event = self._run_round_core_locked(p1_raw, p2_raw, p2_ai_thought)
+            record, exhaustion_event = self._run_round_core_locked(
+                p1_raw, p2_raw, p2_ai_thought, p2_prefetched_eval=p2_prefetched_eval
+            )
             return {
                 "ok": True,
                 "round_record": record,
@@ -213,9 +273,14 @@ class WebSessionManager:
                 "state": self._snapshot(),
             }
 
-    def _run_round_core_locked(self, p1_raw, p2_raw, p2_ai_thought=None):
+    def _run_round_core_locked(self, p1_raw, p2_raw, p2_ai_thought=None, p2_prefetched_eval=None):
         eng = self.engine
-        record = eng.execute_round(p1_raw, p2_raw, p2_ai_thought=p2_ai_thought)
+        record = eng.execute_round(
+            p1_raw,
+            p2_raw,
+            p2_ai_thought=p2_ai_thought,
+            p2_prefetched_eval=p2_prefetched_eval,
+        )
 
         p1_exhausted = eng.p1.sp == 0
         p2_exhausted = eng.p2.sp == 0
@@ -321,10 +386,15 @@ class WebSessionManager:
 
         with self.lock:
             self._stop_online_locked()
+            self._clear_ai_prefetch_locked()
             self.engine = None
             self.pending_round_record = None
             self.pending_pursuit_attacker = None
             self.match_finished = False
+            try:
+                self.turn_timer_sec = max(0, min(180, int(payload.get("turn_timer_sec", 30))))
+            except (ValueError, TypeError):
+                self.turn_timer_sec = 30
             self.online_active = True
             self.online_role = "host"
             self.online_room_code = room_code
@@ -336,6 +406,7 @@ class WebSessionManager:
                 "p2_stats": payload.get("p2_stats"),
                 "use_mock": use_mock,
                 "api_key": self.cached_api_key,
+                "turn_timer_sec": self.turn_timer_sec,
             }
             stop_ev = self.online_stop_event
 

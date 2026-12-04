@@ -596,6 +596,18 @@ def detect_classic_homage_fallback(player, raw_input, move_name, characters=None
     return ""
 
 
+def has_cheat_or_override_hint(raw_input):
+    """偵測文字中是否含作弊誘導或超標數值意圖，若有則強制走完整 Task 2 裁判 LLM 審查。"""
+    text = str(raw_input or "")
+    return bool(
+        re.search(
+            r"(?:999|9999|1000|秒殺|一擊必殺|必死|無視|作弊|外掛|0\s*消耗|零消耗|免費|1\s*點|無限)",
+            text,
+            re.IGNORECASE,
+        )
+    )
+
+
 def parse_power_tier_tag(raw_input):
     """支援將 [輕]/[中]/[重]/[必殺]（含全形【】）放在招式開頭、結尾或任意位置。"""
     text = (raw_input or "").strip()
@@ -882,7 +894,7 @@ class FightingGameEngine:
             p2_elem_relation=p2_elem_rel,
             rag_combo_hint=rag_combo_hint,
         )
-        parsed, _ = self.gpt.run_json(prompt, out_tokens=1400, reasoning_effort="low")
+        parsed, _ = self.gpt.run_json(prompt, out_tokens=1000, reasoning_effort="minimal")
         if not parsed:
             parsed = {
                 "p1_combo_tier": 0,
@@ -1108,7 +1120,10 @@ class FightingGameEngine:
 
         clean_input, forced_tier = parse_power_tier_tag(raw_input)
         t1_raw = self.task1_generate_move(player, clean_input)
-        t2_final = self.task2_balance_arbiter(clean_input, t1_raw, forced_tier=forced_tier)
+        if forced_tier and not has_cheat_or_override_hint(clean_input):
+            t2_final = enforce_energy_conservation(t1_raw, self.config, forced_tier=forced_tier)
+        else:
+            t2_final = self.task2_balance_arbiter(clean_input, t1_raw, forced_tier=forced_tier)
         if not t2_final.get("anim_style") or t2_final["anim_style"] not in VALID_ANIM_STYLES:
             t2_final["anim_style"] = t1_raw.get("anim_style") if t1_raw.get("anim_style") in VALID_ANIM_STYLES else infer_anim_style(f"{clean_input} {t2_final['move_name']} {t2_final['description']}", t2_final["element"])
         elif t1_raw.get("anim_style") in VALID_ANIM_STYLES:
@@ -1140,15 +1155,19 @@ class FightingGameEngine:
             f"    裁判評語：{move.get('arbiter_note', '無')}"
         )
 
-    def execute_round(self, p1_raw, p2_raw, p2_ai_thought=None):
+    def execute_round(self, p1_raw, p2_raw, p2_ai_thought=None, p2_prefetched_eval=None):
         self.round_num += 1
         self.broadcast(f"\n[第 {self.round_num} 回合結算] 正在平行解析雙方招式並送交平衡裁判審查...")
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            f1 = pool.submit(self._evaluate_move_pipeline, self.p1, p1_raw, True)
-            f2 = pool.submit(self._evaluate_move_pipeline, self.p2, p2_raw, True)
-            p1_t1, p1_t2 = f1.result()
-            p2_t1, p2_t2 = f2.result()
+        if p2_prefetched_eval is not None:
+            p1_t1, p1_t2 = self._evaluate_move_pipeline(self.p1, p1_raw, True)
+            p2_t1, p2_t2 = p2_prefetched_eval
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                f1 = pool.submit(self._evaluate_move_pipeline, self.p1, p1_raw, True)
+                f2 = pool.submit(self._evaluate_move_pipeline, self.p2, p2_raw, True)
+                p1_t1, p1_t2 = f1.result()
+                p2_t1, p2_t2 = f2.result()
 
         p1_success = (self.p1.sp >= p1_t2["sp_cost"]) and (not p1_t2.get("guard_cooldown_blocked"))
         p2_success = (self.p2.sp >= p2_t2["sp_cost"]) and (not p2_t2.get("guard_cooldown_blocked"))

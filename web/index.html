@@ -223,6 +223,27 @@
     background: rgba(255, 209, 102, 0.14); border: 2px solid var(--gold);
     font-size: 15px; font-weight: 700; color: var(--gold);
   }
+  .timer-wrap {
+    margin-bottom: 10px; padding: 8px 12px; border-radius: 8px;
+    background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
+  }
+  .timer-top {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; font-weight: 700; margin-bottom: 6px;
+  }
+  .timer-sec { font-size: 15px; font-weight: 900; color: var(--p1); }
+  .timer-sec.warn { color: var(--gold); }
+  .timer-sec.danger { color: #ff4d6d; animation: pulseTimer 0.6s infinite alternate; }
+  @keyframes pulseTimer { from { opacity: 1; } to { opacity: 0.45; } }
+  .timer-track {
+    height: 7px; background: #090d16; border-radius: 4px; overflow: hidden;
+  }
+  .timer-fill {
+    height: 100%; background: linear-gradient(90deg, var(--p1), #38bdf8);
+    transition: width 0.2s linear;
+  }
+  .timer-fill.warn { background: linear-gradient(90deg, #f59e0b, var(--gold)); }
+  .timer-fill.danger { background: linear-gradient(90deg, #ef4444, #ff2e63); }
 </style>
 </head>
 <body>
@@ -299,6 +320,16 @@
           </div>
         </div>
       </div>
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <label for="selTurnTimer" style="margin:0;color:var(--gold);font-weight:700;font-size:13px;">PvP 每回合輸入倒數（逾時自動代出，防止拖延）</label>
+        <select id="selTurnTimer" style="width:auto;min-width:170px;padding:7px 10px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;font-size:13px;">
+          <option value="15">15 秒（極速快打）</option>
+          <option value="30" selected>30 秒（標準推薦）</option>
+          <option value="45">45 秒（寬裕思考）</option>
+          <option value="60">60 秒（深度佈局）</option>
+          <option value="0">不限時</option>
+        </select>
+      </div>
     </div>
 
     <div id="apiSection" class="grid-2" style="align-items:end;margin-bottom:16px;">
@@ -364,6 +395,13 @@
         <!-- Action Controls -->
         <div id="controlCard" class="card" style="padding:14px;">
           <div id="pursuitAlert" class="pursuit-alert hidden"></div>
+          <div id="turnTimerWrap" class="timer-wrap hidden">
+            <div class="timer-top">
+              <span id="timerLabel" style="color:var(--muted);">PvP 回合輸入倒數（逾時將自動出招）</span>
+              <span class="timer-sec" id="timerSecTxt">30s</span>
+            </div>
+            <div class="timer-track"><div class="timer-fill" id="timerFillBar" style="width:100%;"></div></div>
+          </div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
             <div id="turnPrompt" style="font-size:14px;font-weight:700;color:var(--p1);"></div>
             <span style="font-size:11px;color:var(--muted);">快捷鍵：按 1~5 切換力道</span>
@@ -476,6 +514,11 @@ let onlinePollTimer = null;
 let onlineEventIdx = 0;
 let onlineRole = null;
 let onlineWaitingOpponent = false;
+let turnTimerInterval = null;
+let turnTimerGraceTimeout = null;
+let turnDeadlineMs = 0;
+let turnLastBeepSec = -1;
+let isSubmittingRound = false;
 
 const TIER_MIN_SP = { "輕": 15, "中": 31, "重": 51, "必殺": 66, "guard": 10 };
 const TIER_LABELS = { "輕": "[輕招]", "中": "[中招]", "重": "[重招]", "必殺": "[必殺技]", "guard": "[基礎防禦]" };
@@ -491,6 +534,8 @@ let animTime = 0;
 let shakeMag = 0;
 let flashAlpha = 0;
 let flashColor = "#ffffff";
+let stageDim = 0;
+let hitstopFrames = 0;
 const fighters = {
   p1: { x: 240, baseX: 240, y: 222, baseY: 222, rot: 0, color: "#08d9d6", accent: "#ffd166", hurt: 0, guard: 0, ko: false, facing: 1 },
   p2: { x: 840, baseX: 840, y: 222, baseY: 222, rot: 0, color: "#ff2e63", accent: "#a855f7", hurt: 0, guard: 0, ko: false, facing: -1 }
@@ -502,6 +547,10 @@ let slashes = [];
 let shockwaves = [];
 let afterimages = [];
 let floatTexts = [];
+let hitSparks = [];
+let chargeAuras = [];
+let comboBadges = [];
+let cutIn = null;
 
 function playSfx(type) {
   if (!soundOn) return;
@@ -539,6 +588,15 @@ function playSfx(type) {
       osc.frequency.exponentialRampToValueAtTime(28, now + 0.6);
       gain.gain.setValueAtTime(0.26, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
       osc.start(now); osc.stop(now + 0.65);
+    } else if (type === "tick") {
+      osc.type = "sine"; osc.frequency.setValueAtTime(880, now);
+      gain.gain.setValueAtTime(0.08, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.start(now); osc.stop(now + 0.09);
+    } else if (type === "charge") {
+      osc.type = "triangle"; osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(740, now + 0.24);
+      gain.gain.setValueAtTime(0.14, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.start(now); osc.stop(now + 0.27);
     }
   } catch (e) {}
 }
@@ -568,97 +626,160 @@ function elemColor(elem) {
   return { "火": "#ff5722", "水": "#06b6d4", "雷": "#facc15", "風": "#34d399", "物理": "#e2e8f0" }[elem] || "#e2e8f0";
 }
 
-function spawnImpactBurst(x, y, col, count = 24) {
+function spawnImpactBurst(x, y, col, count = 28, elem = "物理") {
   for (let i = 0; i < count; i++) {
     const ang = Math.random() * Math.PI * 2;
-    const spd = 2.5 + Math.random() * 6.5;
-    particles.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.5, color: col, size: 3 + Math.random() * 4, life: 1.0 });
+    const spd = 2.0 + Math.random() * 6.8;
+    const isSmoke = elem === "火" && i % 4 === 0;
+    const isLine = elem === "物理" && i % 2 === 0;
+    particles.push({
+      x, y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - (elem === "火" ? 2.4 : 1.2),
+      color: isSmoke ? "#475569" : (elem === "雷" && i % 3 === 0 ? "#ffffff" : col),
+      size: isSmoke ? (7 + Math.random() * 6) : (3 + Math.random() * 4.5),
+      life: 1.0 + Math.random() * 0.25,
+      elem,
+      kind: isSmoke ? "smoke" : (isLine ? "speedline" : (elem === "風" ? "swirl" : "orb")),
+      ang
+    });
+  }
+  hitSparks.push({ x, y, color: col, r: 16, maxR: 72, life: 1.0, spikes: 8 + Math.floor(Math.random() * 4) });
+}
+
+function triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk) {
+  def.hurt = 1.0;
+  def.x = def.baseX - def.facing * (dmg >= 100 ? 48 : 26);
+  if (dmg >= 95) hitstopFrames = 5;
+  else if (dmg >= 65) hitstopFrames = 3;
+  spawnImpactBurst(def.baseX, def.baseY - 40, col, dmg >= 100 ? 42 : 30, elem);
+  shockwaves.push({ x: def.baseX, y: def.baseY - 40, r: 12, maxR: dmg >= 100 ? 125 : 90, color: col, life: 1.0 });
+  if (elem === "水") {
+    shockwaves.push({ x: def.baseX, y: def.baseY + 28, r: 10, maxR: 110, color: "#38bdf8", life: 1.0, flat: true });
+  }
+  shakeMag = Math.max(shakeMag, dmg >= 110 ? 18 : 9);
+  if (dmg >= 110) { flashAlpha = Math.max(flashAlpha, 0.34); flashColor = col; }
+  floatTexts.push({ x: def.baseX, y: def.baseY - 105, text: `-${dmg}!`, color: dmg >= 110 ? "#ffd166" : "#ff4d6d", life: 1.2, scale: 1.6 });
+
+  if (elemRel && elemRel.includes("屬性克制")) {
+    comboBadges.push({ x: def.baseX, y: def.baseY - 152, text: "EFFECTIVE!", sub: "×1.25", color: "#4ade80", life: 1.25, scale: 1.5 });
+  } else if (elemRel && elemRel.includes("屬性被克")) {
+    comboBadges.push({ x: def.baseX, y: def.baseY - 152, text: "RESIST", sub: "×0.85", color: "#94a3b8", life: 1.0, scale: 1.2 });
+  }
+  if (comboTier >= 1) {
+    comboBadges.push({
+      x: atk.baseX, y: atk.baseY - 148,
+      text: comboTier === 2 ? "SUPER COMBO!" : "COMBO!",
+      sub: comboTier === 2 ? "×1.35" : "×1.20",
+      color: comboTier === 2 ? "#ffd166" : "#38bdf8",
+      life: 1.35, scale: 1.65
+    });
   }
 }
 
-function spawnAttackFX(fromKey, toKey, elem, animStyle, dmg, isGuard, homage) {
+function spawnAttackFX(fromKey, toKey, elem, animStyle, dmg, isGuard, homage, opts = {}) {
   const atk = fighters[fromKey];
   const def = fighters[toKey];
   if (isGuard) {
     atk.guard = 1.0;
     playSfx("guard");
-    floatTexts.push({ x: atk.baseX, y: atk.baseY - 95, text: "GUARD!", color: "#ffd166", life: 1.0 });
+    floatTexts.push({ x: atk.baseX, y: atk.baseY - 95, text: "GUARD!", color: "#ffd166", life: 1.2, scale: 1.35 });
     return;
   }
   if (dmg <= 0) return;
 
   const col = elemColor(elem);
   const style = animStyle || "rush";
+  const moveName = opts.moveName || "";
+  const elemRel = opts.elemRel || "";
+  const comboTier = opts.comboTier || 0;
+  const isSuper = dmg >= 110 || Boolean(homage);
 
-  if (style === "projectile") {
-    atk.x = atk.baseX + atk.facing * 50;
-    projectiles.push({
-      x: atk.baseX + atk.facing * 55, y: atk.baseY - 40,
-      tx: def.baseX, ty: def.baseY - 40,
-      color: col, r: 18, t: 0, onHit: () => {
-        def.hurt = 1.0;
-        spawnImpactBurst(def.baseX, def.baseY - 40, col, 30);
-        shockwaves.push({ x: def.baseX, y: def.baseY - 40, r: 12, maxR: 85, color: col, life: 1.0 });
-      }
-    });
-  } else if (style === "uppercut") {
-    atk.x = def.baseX - atk.facing * 65;
-    atk.y = atk.baseY - 120;
-    for (let i = 0; i < 4; i++) {
-      afterimages.push({ x: atk.x - atk.facing * i * 24, y: atk.baseY - i * 28, color: col, life: 0.7 - i * 0.12 });
-    }
-    slashes.push({ x: def.baseX, y: def.baseY - 60, angle: atk.facing > 0 ? -1.1 : -2.0, r: 95, color: col, life: 1.0 });
-    def.y = def.baseY - 55;
-    def.hurt = 1.0;
-    spawnImpactBurst(def.baseX, def.baseY - 75, col, 28);
-  } else if (style === "slam") {
-    atk.x = def.baseX - atk.facing * 30;
-    atk.y = atk.baseY - 110;
-    atk.rot = atk.facing * Math.PI * 2;
-    shockwaves.push({ x: def.baseX, y: def.baseY + 25, r: 15, maxR: 135, color: col, life: 1.0, flat: true });
-    def.hurt = 1.0;
-    shakeMag = 16;
-    spawnImpactBurst(def.baseX, def.baseY + 10, col, 34);
-  } else if (style === "slash") {
-    atk.x = def.baseX - atk.facing * 75;
-    slashes.push({ x: def.baseX, y: def.baseY - 42, angle: atk.facing > 0 ? -0.5 : 2.6, r: 105, color: col, life: 1.0 });
-    slashes.push({ x: def.baseX, y: def.baseY - 42, angle: atk.facing > 0 ? 0.5 : 3.6, r: 85, color: "#ffffff", life: 0.9 });
-    def.hurt = 1.0;
-    spawnImpactBurst(def.baseX, def.baseY - 42, col, 24);
-  } else if (style === "beam") {
-    atk.x = atk.baseX + atk.facing * 40;
-    beams.push({ x1: atk.baseX + atk.facing * 50, y1: atk.baseY - 42, x2: def.baseX, y2: def.baseY - 42, color: col, jagged: false, width: 28, life: 1.0 });
-    def.hurt = 1.0;
-    spawnImpactBurst(def.baseX, def.baseY - 42, col, 32);
-  } else if (style === "trap") {
-    shockwaves.push({ x: def.baseX, y: def.baseY + 30, r: 10, maxR: 100, color: col, life: 1.0, flat: true });
-    beams.push({ x1: def.baseX, y1: def.baseY + 35, x2: def.baseX, y2: def.baseY - 165, color: col, jagged: false, width: 32, life: 1.0 });
-    def.hurt = 1.0;
-    spawnImpactBurst(def.baseX, def.baseY - 40, col, 30);
-  } else if (style === "lightning") {
-    beams.push({ x1: def.baseX, y1: 0, x2: def.baseX, y2: def.baseY + 20, color: "#facc15", jagged: true, width: 8, life: 1.0 });
-    flashAlpha = 0.38; flashColor = "#fef08a";
-    def.hurt = 1.0;
-    spawnImpactBurst(def.baseX, def.baseY - 30, "#facc15", 30);
-  } else {
-    // rush (multi-hit dash + afterimages)
-    atk.x = def.baseX - atk.facing * 70;
-    for (let i = 1; i <= 4; i++) {
-      afterimages.push({ x: atk.baseX + atk.facing * i * 95, y: atk.baseY, color: atk.color, life: 0.75 - i * 0.12 });
-    }
-    shockwaves.push({ x: def.baseX, y: def.baseY - 40, r: 10, maxR: 75, color: col, life: 1.0 });
-    def.hurt = 1.0;
-    spawnImpactBurst(def.baseX, def.baseY - 40, col, 26);
+  if (isSuper) {
+    stageDim = 0.56;
+    chargeAuras.push({ x: atk.baseX, y: atk.baseY - 30, color: col, r: 95, life: 1.0 });
+    cutIn = {
+      title: homage ? "★ 經典格鬥致敬連段 ★" : "SUPER ART!",
+      sub: moveName || (homage || "必殺奧義"),
+      color: homage ? "#ffd166" : col,
+      life: 1.0,
+      maxLife: 1.0,
+    };
+    playSfx("charge");
+  } else if (dmg >= 85 || style === "beam" || style === "lightning") {
+    chargeAuras.push({ x: atk.baseX, y: atk.baseY - 30, color: col, r: 72, life: 0.85 });
   }
 
-  shakeMag = Math.max(shakeMag, dmg >= 110 ? 14 : 7);
-  if (dmg >= 130) { flashAlpha = Math.max(flashAlpha, 0.28); flashColor = col; }
-  floatTexts.push({ x: def.baseX, y: def.baseY - 102, text: `-${dmg}!`, color: dmg >= 120 ? "#ffd166" : "#ff4d6d", life: 1.15 });
-  if (homage) {
-    playSfx("homage");
-    showBanner(`★ 經典致敬！${homage} ★`, 3200);
+  const launchMove = () => {
+    if (style === "projectile") {
+      atk.x = atk.baseX + atk.facing * 62;
+      projectiles.push({
+        x: atk.baseX + atk.facing * 65, y: atk.baseY - 40,
+        tx: def.baseX, ty: def.baseY - 40,
+        color: col, elem, r: dmg >= 100 ? 24 : 18, t: 0, onHit: () => {
+          triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk);
+        }
+      });
+    } else if (style === "uppercut") {
+      atk.x = def.baseX - atk.facing * 60;
+      atk.y = atk.baseY - 135;
+      for (let i = 0; i < 6; i++) {
+        afterimages.push({ x: atk.x - atk.facing * i * 24, y: atk.baseY - i * 24, color: col, life: 0.95 - i * 0.1 });
+      }
+      slashes.push({ x: def.baseX, y: def.baseY - 62, angle: atk.facing > 0 ? -1.1 : -2.0, r: 112, color: col, life: 1.0 });
+      slashes.push({ x: def.baseX, y: def.baseY - 62, angle: atk.facing > 0 ? -1.1 : -2.0, r: 88, color: "#ffffff", life: 0.9 });
+      def.y = def.baseY - 72;
+      triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk);
+    } else if (style === "slam") {
+      atk.x = def.baseX - atk.facing * 26;
+      atk.y = atk.baseY - 125;
+      atk.rot = atk.facing * Math.PI * 2;
+      shockwaves.push({ x: def.baseX, y: def.baseY + 25, r: 16, maxR: 165, color: col, life: 1.0, flat: true });
+      shockwaves.push({ x: def.baseX, y: def.baseY + 25, r: 8, maxR: 115, color: "#ffffff", life: 0.9, flat: true });
+      shakeMag = 20;
+      triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk);
+    } else if (style === "slash") {
+      atk.x = def.baseX - atk.facing * 72;
+      for (let i = 1; i <= 4; i++) {
+        afterimages.push({ x: atk.baseX + atk.facing * i * 110, y: atk.baseY, color: col, life: 0.85 - i * 0.1 });
+      }
+      slashes.push({ x: def.baseX, y: def.baseY - 42, angle: atk.facing > 0 ? -0.5 : 2.6, r: 122, color: col, life: 1.0 });
+      slashes.push({ x: def.baseX, y: def.baseY - 42, angle: atk.facing > 0 ? 0.55 : 3.65, r: 98, color: "#ffffff", life: 0.95 });
+      triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk);
+    } else if (style === "beam") {
+      atk.x = atk.baseX + atk.facing * 45;
+      beams.push({ x1: atk.baseX + atk.facing * 52, y1: atk.baseY - 42, x2: def.baseX, y2: def.baseY - 42, color: col, jagged: false, width: dmg >= 100 ? 40 : 30, life: 1.0 });
+      triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk);
+    } else if (style === "trap") {
+      shockwaves.push({ x: def.baseX, y: def.baseY + 30, r: 12, maxR: 130, color: col, life: 1.0, flat: true });
+      beams.push({ x1: def.baseX, y1: def.baseY + 35, x2: def.baseX, y2: def.baseY - 195, color: col, jagged: false, width: 42, life: 1.0 });
+      triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk);
+    } else if (style === "lightning") {
+      beams.push({ x1: def.baseX, y1: 0, x2: def.baseX, y2: def.baseY + 24, color: "#facc15", jagged: true, width: 10, life: 1.0 });
+      beams.push({ x1: def.baseX - 35, y1: 0, x2: def.baseX + 8, y2: def.baseY + 18, color: "#ffffff", jagged: true, width: 5, life: 0.9 });
+      flashAlpha = 0.42; flashColor = "#fef08a";
+      triggerImpactFX(def, "#facc15", dmg, "雷", elemRel, comboTier, atk);
+    } else {
+      atk.x = def.baseX - atk.facing * 68;
+      for (let i = 1; i <= 6; i++) {
+        afterimages.push({ x: atk.baseX + atk.facing * i * 78, y: atk.baseY, color: atk.color, life: 0.95 - i * 0.1 });
+      }
+      slashes.push({ x: def.baseX, y: def.baseY - 42, angle: atk.facing > 0 ? 0.1 : 3.0, r: 82, color: col, life: 0.95 });
+      triggerImpactFX(def, col, dmg, elem, elemRel, comboTier, atk);
+    }
+
+    if (homage) {
+      playSfx("homage");
+      showBanner(`★ 經典致敬！${homage} ★`, 3400);
+    } else {
+      playSfx(dmg >= 100 ? "heavy" : "hit");
+    }
+  };
+
+  if (isSuper) {
+    setTimeout(launchMove, 220);
   } else {
-    playSfx(dmg >= 100 ? "heavy" : "hit");
+    launchMove();
   }
 }
 
@@ -716,11 +837,14 @@ function drawFighter(f, t) {
 }
 
 function renderLoop() {
-  animTime += 0.016;
+  const frozen = hitstopFrames > 0;
+  if (frozen) hitstopFrames--;
+  else animTime += 0.016;
+
   ctx.save();
   if (shakeMag > 0.2) {
     ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
-    shakeMag *= 0.85;
+    if (!frozen) shakeMag *= 0.89;
   } else { shakeMag = 0; }
 
   const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
@@ -738,102 +862,241 @@ function renderLoop() {
     ctx.beginPath(); ctx.moveTo(gx, 260); ctx.lineTo(gx + (gx - 540) * 0.3, 300); ctx.stroke();
   }
 
-  // Afterimages
+  // Super Flash Stage Dimming
+  if (stageDim > 0.01) {
+    ctx.fillStyle = `rgba(3, 6, 16, ${stageDim})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!frozen) stageDim *= 0.94;
+  }
+
+  // Charge Auras (Anticipation)
+  chargeAuras = chargeAuras.filter(ca => ca.life > 0.03);
+  for (const ca of chargeAuras) {
+    ctx.save();
+    ctx.globalAlpha = ca.life * 0.75;
+    ctx.strokeStyle = ca.color; ctx.lineWidth = 5 * ca.life;
+    ctx.shadowBlur = 22; ctx.shadowColor = ca.color;
+    ctx.beginPath(); ctx.arc(ca.x, ca.y, ca.r * ca.life, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(ca.x, ca.y, ca.r * (1.25 - ca.life * 0.6), 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    if (!frozen) ca.life -= 0.025;
+  }
+
+  // Afterimages (Extended duration)
   afterimages = afterimages.filter(a => a.life > 0.03);
   for (const a of afterimages) {
-    ctx.save(); ctx.globalAlpha = a.life * 0.45; ctx.fillStyle = a.color;
+    ctx.save(); ctx.globalAlpha = a.life * 0.48; ctx.fillStyle = a.color;
     ctx.beginPath(); ctx.roundRect(a.x - 16, a.y - 50, 32, 80, 12); ctx.fill();
-    ctx.restore(); a.life -= 0.05;
+    ctx.restore();
+    if (!frozen) a.life -= 0.018;
   }
 
   for (const key of ["p1", "p2"]) {
     const f = fighters[key];
-    f.x += (f.baseX - f.x) * 0.14;
-    f.y += (f.baseY - f.y) * 0.14;
-    f.rot *= 0.82;
-    if (f.hurt > 0) f.hurt = Math.max(0, f.hurt - 0.045);
-    if (f.guard > 0) f.guard = Math.max(0, f.guard - 0.025);
+    if (!frozen) {
+      f.x += (f.baseX - f.x) * 0.075;
+      f.y += (f.baseY - f.y) * 0.075;
+      f.rot *= 0.88;
+      if (f.hurt > 0) f.hurt = Math.max(0, f.hurt - 0.022);
+      if (f.guard > 0) f.guard = Math.max(0, f.guard - 0.014);
+    }
     drawFighter(f, animTime);
   }
 
-  // Projectiles
+  // Projectiles (Slower travel ~0.46s + Glowing Trail)
   projectiles = projectiles.filter(pr => pr.t < 1);
   for (const pr of projectiles) {
-    pr.t += 0.11;
+    if (!frozen) pr.t += 0.036;
     const cx = pr.x + (pr.tx - pr.x) * Math.min(1, pr.t);
     const cy = pr.y + (pr.ty - pr.y) * Math.min(1, pr.t);
+    if (!frozen) {
+      particles.push({
+        x: cx + (Math.random() - 0.5) * 10, y: cy + (Math.random() - 0.5) * 10,
+        vx: (pr.x > pr.tx ? 1 : -1) * (1.2 + Math.random() * 1.5), vy: (Math.random() - 0.5) * 1.2,
+        color: pr.color, size: 4 + Math.random() * 4, life: 0.55, elem: pr.elem, kind: "orb", ang: 0
+      });
+    }
     ctx.save();
-    ctx.fillStyle = pr.color; ctx.shadowBlur = 22; ctx.shadowColor = pr.color;
-    ctx.beginPath(); ctx.arc(cx, cy, pr.r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pr.color; ctx.shadowBlur = 28; ctx.shadowColor = pr.color;
+    ctx.beginPath(); ctx.arc(cx, cy, pr.r * 1.15, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#ffffff";
-    ctx.beginPath(); ctx.arc(cx, cy, pr.r * 0.45, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, pr.r * 0.52, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
     if (pr.t >= 1 && pr.onHit) pr.onHit();
   }
 
-  // Beams & Lightning
+  // Beams & Lightning (Extended ~1.0s + White Core)
   beams = beams.filter(b => b.life > 0.03);
   for (const b of beams) {
     ctx.save();
-    ctx.globalAlpha = b.life; ctx.strokeStyle = b.color;
-    ctx.lineWidth = b.jagged ? b.width : b.width * b.life;
-    ctx.shadowBlur = 18; ctx.shadowColor = b.color;
+    ctx.globalAlpha = Math.min(1, b.life * 1.2);
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = b.jagged ? b.width : b.width * Math.max(0.35, b.life);
+    ctx.shadowBlur = 24; ctx.shadowColor = b.color;
     ctx.beginPath(); ctx.moveTo(b.x1, b.y1);
+    const pts = [];
     if (b.jagged) {
-      for (let s = 1; s <= 7; s++) {
-        const lx = b.x1 + (b.x2 - b.x1) * (s / 8) + (Math.random() - 0.5) * 38;
-        const ly = b.y1 + (b.y2 - b.y1) * (s / 8);
+      for (let s = 1; s <= 8; s++) {
+        const lx = b.x1 + (b.x2 - b.x1) * (s / 9) + (Math.random() - 0.5) * 44;
+        const ly = b.y1 + (b.y2 - b.y1) * (s / 9);
+        pts.push([lx, ly]);
         ctx.lineTo(lx, ly);
       }
     }
     ctx.lineTo(b.x2, b.y2); ctx.stroke();
-    ctx.restore(); b.life -= 0.055;
+    // Bright white inner core
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = Math.max(2, (b.jagged ? b.width * 0.4 : b.width * 0.38 * b.life));
+    ctx.stroke();
+    // Secondary lightning branches
+    if (b.jagged && pts.length > 3) {
+      ctx.strokeStyle = b.color; ctx.lineWidth = 2.5;
+      for (const idx of [2, 5]) {
+        const [bx, by] = pts[idx];
+        ctx.beginPath(); ctx.moveTo(bx, by);
+        ctx.lineTo(bx + (idx === 2 ? -34 : 36), by + 26);
+        ctx.lineTo(bx + (idx === 2 ? -55 : 58), by + 48);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    if (!frozen) b.life -= 0.017;
   }
 
-  // Slashes
+  // Slashes (Extended ~0.9s + Expanding Crescent)
   slashes = slashes.filter(s => s.life > 0.03);
   for (const s of slashes) {
     ctx.save();
-    ctx.globalAlpha = s.life; ctx.strokeStyle = s.color;
-    ctx.lineWidth = 10 * s.life; ctx.shadowBlur = 16; ctx.shadowColor = s.color;
-    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, s.angle - 0.85, s.angle + 0.85); ctx.stroke();
-    ctx.restore(); s.life -= 0.06;
+    ctx.globalAlpha = Math.min(1, s.life * 1.2);
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 14 * s.life; ctx.shadowBlur = 20; ctx.shadowColor = s.color;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r + (1 - s.life) * 24, s.angle - 0.95, s.angle + 0.95); ctx.stroke();
+    ctx.restore();
+    if (!frozen) s.life -= 0.019;
   }
 
-  // Shockwaves
+  // Shockwaves (Extended ~0.95s)
   shockwaves = shockwaves.filter(sw => sw.life > 0.03);
   for (const sw of shockwaves) {
-    sw.r += (sw.maxR - sw.r) * 0.22;
+    if (!frozen) sw.r += (sw.maxR - sw.r) * 0.11;
     ctx.save();
-    ctx.globalAlpha = sw.life; ctx.strokeStyle = sw.color; ctx.lineWidth = 5 * sw.life;
+    ctx.globalAlpha = sw.life; ctx.strokeStyle = sw.color; ctx.lineWidth = 6 * sw.life;
+    ctx.shadowBlur = 14; ctx.shadowColor = sw.color;
     ctx.beginPath();
     if (sw.flat) ctx.ellipse(sw.x, sw.y, sw.r, sw.r * 0.28, 0, 0, Math.PI * 2);
     else ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-    ctx.stroke(); ctx.restore(); sw.life -= 0.055;
+    ctx.stroke(); ctx.restore();
+    if (!frozen) sw.life -= 0.018;
   }
 
-  // Particles
+  // Hit Sparks (Arcade White Starburst)
+  hitSparks = hitSparks.filter(hs => hs.life > 0.04);
+  for (const hs of hitSparks) {
+    if (!frozen) hs.r += (hs.maxR - hs.r) * 0.25;
+    ctx.save();
+    ctx.translate(hs.x, hs.y);
+    ctx.globalAlpha = hs.life;
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3.5 * hs.life;
+    ctx.shadowBlur = 16; ctx.shadowColor = hs.color;
+    for (let i = 0; i < hs.spikes; i++) {
+      const a = (Math.PI * 2 / hs.spikes) * i;
+      const len = (i % 2 === 0 ? hs.r : hs.r * 0.55);
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6);
+      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len); ctx.stroke();
+    }
+    ctx.restore();
+    if (!frozen) hs.life -= 0.04;
+  }
+
+  // Element-Aware Particles (Extended ~1.25s)
   particles = particles.filter(p => p.life > 0.02);
   for (const p of particles) {
-    ctx.save(); ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2); ctx.fill();
-    ctx.restore(); p.x += p.vx; p.y += p.vy; p.vy += 0.16; p.life -= 0.035;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, p.life);
+    if (p.kind === "speedline") {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 2.5 * p.life;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 3.5, p.y - p.vy * 3.5); ctx.stroke();
+    } else if (p.kind === "swirl") {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 2.5 * p.life;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 7 * p.life, p.ang, p.ang + 1.8); ctx.stroke();
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1, p.size * p.life), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    if (!frozen) {
+      p.x += p.vx; p.y += p.vy;
+      if (p.elem === "火") p.vy -= 0.06;
+      else if (p.elem === "風") { p.ang += 0.2; p.vx *= 0.97; }
+      else if (p.elem === "雷") { p.x += (Math.random() - 0.5) * 4; }
+      else p.vy += 0.14;
+      p.life -= 0.013;
+    }
   }
 
-  // Floating Damage Numbers
+  // Floating Damage Numbers (Pop-in + Extended ~1.5s)
   floatTexts = floatTexts.filter(ft => ft.life > 0.02);
   for (const ft of floatTexts) {
+    if (!frozen && ft.scale && ft.scale > 1.0) ft.scale = Math.max(1.0, ft.scale - 0.06);
     ctx.save();
+    ctx.translate(ft.x, ft.y);
+    ctx.scale(ft.scale || 1, ft.scale || 1);
     ctx.globalAlpha = Math.min(1, ft.life * 1.4);
-    ctx.font = "900 32px 'Segoe UI', sans-serif"; ctx.textAlign = "center";
-    ctx.fillStyle = ft.color; ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
-    ctx.strokeText(ft.text, ft.x, ft.y); ctx.fillText(ft.text, ft.x, ft.y);
-    ctx.restore(); ft.y -= 1.3; ft.life -= 0.024;
+    ctx.font = "900 34px 'Segoe UI', sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = ft.color; ctx.strokeStyle = "#000"; ctx.lineWidth = 5;
+    ctx.strokeText(ft.text, 0, 0); ctx.fillText(ft.text, 0, 0);
+    ctx.restore();
+    if (!frozen) { ft.y -= 0.75; ft.life -= 0.011; }
+  }
+
+  // Dynamic EFFECTIVE! / COMBO Badges
+  comboBadges = comboBadges.filter(cb => cb.life > 0.03);
+  for (const cb of comboBadges) {
+    if (!frozen && cb.scale > 1.0) cb.scale = Math.max(1.0, cb.scale - 0.06);
+    ctx.save();
+    ctx.translate(cb.x, cb.y);
+    ctx.scale(cb.scale, cb.scale);
+    ctx.globalAlpha = Math.min(1, cb.life * 1.3);
+    ctx.font = "italic 900 18px 'Segoe UI', sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = cb.color; ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
+    ctx.strokeText(`${cb.text} ${cb.sub}`, 0, 0);
+    ctx.fillText(`${cb.text} ${cb.sub}`, 0, 0);
+    ctx.restore();
+    if (!frozen) { cb.y -= 0.35; cb.life -= 0.012; }
+  }
+
+  // Slanted Arcade Cut-In Banner (Super Art / Classic Homage)
+  if (cutIn && cutIn.life > 0.02) {
+    ctx.save();
+    const alpha = Math.min(1, cutIn.life * 2.2);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(8, 12, 24, 0.86)";
+    ctx.beginPath();
+    ctx.moveTo(0, 96); ctx.lineTo(canvas.width, 72); ctx.lineTo(canvas.width, 156); ctx.lineTo(0, 180);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = cutIn.color; ctx.lineWidth = 4; ctx.stroke();
+    // Speed lines inside cut-in
+    ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      const ly = 96 + i * 10;
+      const sx = ((animTime * 900 + i * 130) % canvas.width);
+      ctx.beginPath(); ctx.moveTo(sx, ly); ctx.lineTo(sx + 160, ly - 4); ctx.stroke();
+    }
+    ctx.textAlign = "center";
+    ctx.font = "900 16px 'Segoe UI', sans-serif"; ctx.fillStyle = cutIn.color;
+    ctx.fillText(cutIn.title, canvas.width / 2, 114);
+    ctx.font = "900 32px 'Segoe UI', sans-serif"; ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 5;
+    ctx.strokeText(cutIn.sub, canvas.width / 2, 152);
+    ctx.fillText(cutIn.sub, canvas.width / 2, 152);
+    ctx.restore();
+    if (!frozen) cutIn.life -= 0.014;
   }
 
   if (flashAlpha > 0.01) {
     ctx.fillStyle = flashColor; ctx.globalAlpha = flashAlpha;
-    ctx.fillRect(0, 0, canvas.width, canvas.height); flashAlpha *= 0.84;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!frozen) flashAlpha *= 0.88;
   }
 
   ctx.restore();
@@ -972,6 +1235,118 @@ function startOnlinePolling() {
   }, 800);
 }
 
+function stopTurnTimer() {
+  if (turnTimerGraceTimeout) { clearTimeout(turnTimerGraceTimeout); turnTimerGraceTimeout = null; }
+  if (turnTimerInterval) { clearInterval(turnTimerInterval); turnTimerInterval = null; }
+  turnDeadlineMs = 0;
+  turnLastBeepSec = -1;
+}
+
+function startTurnTimer(graceMs = 0) {
+  stopTurnTimer();
+  const wrap = document.getElementById("turnTimerWrap");
+  if (!gameState || gameState.is_game_over || !gameState.turn_timer_sec || gameState.turn_timer_sec <= 0) {
+    wrap.classList.add("hidden");
+    return;
+  }
+  const myKey = onlineRole === "client" ? "p2" : "p1";
+  const isMyPursuit = !gameState.pending_pursuit || !onlineRole || gameState.pending_pursuit === myKey;
+  if (onlineWaitingOpponent || !isMyPursuit || isSubmittingRound) {
+    wrap.classList.add("hidden");
+    return;
+  }
+  wrap.classList.remove("hidden");
+  const totalSec = gameState.turn_timer_sec;
+  const secEl = document.getElementById("timerSecTxt");
+  const fillEl = document.getElementById("timerFillBar");
+  const labelEl = document.getElementById("timerLabel");
+  const activeName = gameState.pending_pursuit
+    ? gameState[gameState.pending_pursuit].name
+    : (onlineRole ? gameState[myKey].name : (pvpStep === 2 ? gameState.p2.name : gameState.p1.name));
+  labelEl.textContent = `【${activeName}】輸入倒數（逾時自動代出招）`;
+  secEl.textContent = `${totalSec}s`;
+  secEl.className = "timer-sec";
+  fillEl.style.width = "100%";
+  fillEl.className = "timer-fill";
+
+  const begin = () => {
+    turnDeadlineMs = Date.now() + totalSec * 1000;
+    turnLastBeepSec = -1;
+    turnTimerInterval = setInterval(() => {
+      if (!gameState || gameState.is_game_over || onlineWaitingOpponent || isSubmittingRound) {
+        stopTurnTimer();
+        return;
+      }
+      const remMs = Math.max(0, turnDeadlineMs - Date.now());
+      const remSec = Math.ceil(remMs / 1000);
+      const pct = Math.max(0, Math.min(100, (remMs / (totalSec * 1000)) * 100));
+      secEl.textContent = `${remSec}s`;
+      fillEl.style.width = pct + "%";
+      if (remSec <= 5) {
+        secEl.className = "timer-sec danger";
+        fillEl.className = "timer-fill danger";
+        if (remSec > 0 && remSec !== turnLastBeepSec) {
+          turnLastBeepSec = remSec;
+          playSfx("tick");
+        }
+      } else if (remSec <= 10) {
+        secEl.className = "timer-sec warn";
+        fillEl.className = "timer-fill warn";
+      } else {
+        secEl.className = "timer-sec";
+        fillEl.className = "timer-fill";
+      }
+      if (remMs <= 0) {
+        stopTurnTimer();
+        autoSubmitTimeoutMove();
+      }
+    }, 150);
+  };
+
+  if (graceMs > 0) {
+    turnTimerGraceTimeout = setTimeout(begin, graceMs);
+  } else {
+    begin();
+  }
+}
+
+function autoSubmitTimeoutMove() {
+  if (!gameState || gameState.is_game_over || onlineWaitingOpponent || isSubmittingRound) return;
+  const inp = document.getElementById("inpMove");
+  const typed = inp.value.trim();
+  const guardBtn = document.getElementById("btnGuardTier");
+  const curBtn = document.querySelector(`.tier-btn[data-tier="${selectedTier}"]`);
+
+  if (typed) {
+    if (curBtn && curBtn.disabled) {
+      const order = gameState.pending_pursuit ? ["必殺", "重", "中", "輕"] : ["輕", "中", "重", "必殺"];
+      for (const t of order) {
+        const b = document.querySelector(`.tier-btn[data-tier="${t}"]`);
+        if (b && !b.disabled) { selectTier(t); break; }
+      }
+    }
+    showBanner("輸入逾時！自動送出已輸入招式", 1800);
+    submitAction(true);
+    return;
+  }
+
+  if (!gameState.pending_pursuit && guardBtn && !guardBtn.disabled) {
+    selectTier("guard");
+    showBanner("輸入逾時！自動執行【基礎防禦】", 1800);
+    submitAction(true);
+    return;
+  }
+
+  const fallbackOrder = gameState.pending_pursuit ? ["重", "中", "輕", "必殺"] : ["輕", "中", "重", "必殺"];
+  for (const t of fallbackOrder) {
+    const b = document.querySelector(`.tier-btn[data-tier="${t}"]`);
+    if (b && !b.disabled) { selectTier(t); break; }
+  }
+  inp.value = gameState.pending_pursuit ? "急促追擊直拳" : "急促防身直拳";
+  showBanner("輸入逾時！系統自動代出招式", 1800);
+  submitAction(true);
+}
+
 function handleOnlineEvent(evt) {
   if (evt.type === "web_match_start") {
     gameState = evt.state;
@@ -987,7 +1362,8 @@ function handleOnlineEvent(evt) {
     renderRoundEffectsAndLog(evt.round_record);
     document.getElementById("inpMove").value = "";
     updateHUD();
-    if (gameState.is_game_over) { playSfx("ko"); showBanner("K.O.!! 比賽結束！", 3800); enterResultPhase(); }
+    if (gameState.is_game_over) { stopTurnTimer(); playSfx("ko"); showBanner("K.O.!! 比賽結束！", 3800); enterResultPhase(); }
+    else startTurnTimer(1100);
   } else if (evt.type === "web_pursuit_result") {
     onlineWaitingOpponent = false;
     document.getElementById("arenaLoading").classList.add("hidden");
@@ -995,8 +1371,10 @@ function handleOnlineEvent(evt) {
     renderPursuitFX(evt.pursuit);
     document.getElementById("inpMove").value = "";
     updateHUD();
-    if (gameState.is_game_over) { playSfx("ko"); showBanner("K.O.!! 比賽結束！", 3800); enterResultPhase(); }
+    if (gameState.is_game_over) { stopTurnTimer(); playSfx("ko"); showBanner("K.O.!! 比賽結束！", 3800); enterResultPhase(); }
+    else startTurnTimer(1000);
   } else if (evt.type === "web_match_over") {
+    stopTurnTimer();
     gameState = evt.state;
     showFinalReportUI(evt);
   } else if (evt.type === "web_error") {
@@ -1004,12 +1382,15 @@ function handleOnlineEvent(evt) {
     document.getElementById("arenaLoading").classList.add("hidden");
     alert("連線結算發生錯誤：" + evt.error);
     updateHUD();
+    startTurnTimer(0);
   } else if (evt.type === "web_closed") {
+    stopTurnTimer();
     showBanner(evt.message || "雲端房間已關閉", 3500);
   }
 }
 
 function resetBattleUI() {
+  stopTurnTimer();
   fighters.p1.ko = false; fighters.p2.ko = false;
   document.getElementById("onlineWaitBox").classList.add("hidden");
   document.getElementById("battleLog").innerHTML = "";
@@ -1021,6 +1402,7 @@ function resetBattleUI() {
   document.getElementById("resultCard").classList.add("hidden");
   document.getElementById("controlCard").classList.remove("hidden");
   updateHUD();
+  startTurnTimer(600);
 }
 
 async function startMatch() {
@@ -1038,6 +1420,8 @@ async function startMatch() {
       sp_regen: parseInt(document.getElementById("p2Regen").value || "20"),
     };
 
+    const turnTimerSec = parseInt(document.getElementById("selTurnTimer").value || "30");
+
     if (selectedMode === "online_host") {
       const resp = await fetch("/api/online/host", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -1046,6 +1430,7 @@ async function startMatch() {
           api_key: document.getElementById("inpApiKey").value.trim(),
           use_mock: document.getElementById("chkMock").checked,
           p1_stats: p1Stats, p2_stats: p2Stats,
+          turn_timer_sec: turnTimerSec,
         })
       });
       const data = await resp.json();
@@ -1083,6 +1468,7 @@ async function startMatch() {
         api_key: document.getElementById("inpApiKey").value.trim(),
         use_mock: document.getElementById("chkMock").checked,
         p1_stats: p1Stats, p2_stats: p2Stats,
+        turn_timer_sec: selectedMode === "local_pvp" ? turnTimerSec : 0,
       })
     });
     const data = await resp.json();
@@ -1244,10 +1630,18 @@ function appendLog(html) {
 function renderRoundEffectsAndLog(r) {
   const m1 = r.p1.task2_arbiter, m2 = r.p2.task2_arbiter;
   renderLastRoundSidebar(r);
-  spawnAttackFX("p1", "p2", m1.element, m1.anim_style, r.p1.final_damage_dealt, m1.is_guard && r.p1.cast_success, r.p1.classic_homage);
+  spawnAttackFX(
+    "p1", "p2", m1.element, m1.anim_style, r.p1.final_damage_dealt,
+    m1.is_guard && r.p1.cast_success, r.p1.classic_homage,
+    { moveName: m1.move_name, elemRel: r.p1.element_relation, comboTier: r.p1.combo_tier }
+  );
   setTimeout(() => {
-    spawnAttackFX("p2", "p1", m2.element, m2.anim_style, r.p2.final_damage_dealt, m2.is_guard && r.p2.cast_success, r.p2.classic_homage);
-  }, 240);
+    spawnAttackFX(
+      "p2", "p1", m2.element, m2.anim_style, r.p2.final_damage_dealt,
+      m2.is_guard && r.p2.cast_success, r.p2.classic_homage,
+      { moveName: m2.move_name, elemRel: r.p2.element_relation, comboTier: r.p2.combo_tier }
+    );
+  }, 780);
 
   const h1 = r.p1.classic_homage ? `<span class="tag tag-homage">★ ${r.p1.classic_homage}</span>` : "";
   const h2 = r.p2.classic_homage ? `<span class="tag tag-homage">★ ${r.p2.classic_homage}</span>` : "";
@@ -1256,7 +1650,11 @@ function renderRoundEffectsAndLog(r) {
     + `• <span class="p2-color">${gameState.p2.name}</span>：${m2.move_name}（${m2.element}｜SP ${m2.sp_cost}）${h2} => <b>${r.p2.final_damage_dealt} 傷</b>`;
   if (r.exhaustion_pursuit) {
     const ep = r.exhaustion_pursuit;
-    setTimeout(() => spawnAttackFX("p2", "p1", ep.task2_arbiter.element, ep.task2_arbiter.anim_style, ep.final_damage_dealt, false, ""), 520);
+    setTimeout(() => spawnAttackFX(
+      "p2", "p1", ep.task2_arbiter.element, ep.task2_arbiter.anim_style,
+      ep.final_damage_dealt, false, "",
+      { moveName: ep.task2_arbiter.move_name, elemRel: "", comboTier: ep.combo_tier || 0 }
+    ), 1600);
     html += `<br><b style="color:var(--gold)">[枯竭追擊]</b> ${ep.attacker} 免費使出 ${ep.task2_arbiter.move_name} => <b>${ep.final_damage_dealt} 傷</b>！`;
   }
   appendLog(html);
@@ -1265,18 +1663,24 @@ function renderRoundEffectsAndLog(r) {
 function renderPursuitFX(ep) {
   const atkKey = ep.attacker === gameState.p1.name ? "p1" : "p2";
   const defKey = atkKey === "p1" ? "p2" : "p1";
-  spawnAttackFX(atkKey, defKey, ep.task2_arbiter.element, ep.task2_arbiter.anim_style, ep.final_damage_dealt, false, "");
+  spawnAttackFX(
+    atkKey, defKey, ep.task2_arbiter.element, ep.task2_arbiter.anim_style,
+    ep.final_damage_dealt, false, "",
+    { moveName: ep.task2_arbiter.move_name, elemRel: "", comboTier: ep.combo_tier || 0 }
+  );
   appendLog(`<b style="color:var(--gold)">[免費追擊]</b> ${ep.attacker} 使出 <b>${ep.task2_arbiter.move_name}</b>（${ep.task2_arbiter.element}｜0 SP）=> <b>${ep.final_damage_dealt} 傷</b>！<br><span style="color:var(--muted)">${ep.narration}</span>`);
 }
 
-async function submitAction() {
-  if (!gameState || gameState.is_game_over) return;
+async function submitAction(isAutoTimeout = false) {
+  if (!gameState || gameState.is_game_over || isSubmittingRound) return;
   const curBtn = document.querySelector(`.tier-btn[data-tier="${selectedTier}"]`);
-  if (curBtn && curBtn.disabled) { alert("目前 SP 不足或冷卻中，請改選其他可用力道！"); return; }
+  if (!isAutoTimeout && curBtn && curBtn.disabled) { alert("目前 SP 不足或冷卻中，請改選其他可用力道！"); return; }
 
   const inp = document.getElementById("inpMove");
   const moveStr = selectedTier === "guard" ? "guard" : `[${selectedTier}] ${inp.value.trim()}`;
-  if (selectedTier !== "guard" && !inp.value.trim()) { alert("請輸入招式描述！"); return; }
+  if (!isAutoTimeout && selectedTier !== "guard" && !inp.value.trim()) { alert("請輸入招式描述！"); return; }
+
+  stopTurnTimer();
 
   if (onlineRole) {
     const actionType = gameState.pending_pursuit ? "pursuit" : "move";
@@ -1291,8 +1695,9 @@ async function submitAction() {
     if (!data.ok) {
       onlineWaitingOpponent = false;
       document.getElementById("arenaLoading").classList.add("hidden");
-      alert(data.error);
+      if (!isAutoTimeout) alert(data.error);
       updateHUD();
+      startTurnTimer(0);
     }
     return;
   }
@@ -1303,9 +1708,11 @@ async function submitAction() {
     inp.value = "";
     updateHUD();
     showBanner(`${gameState.p1.name} 已鎖定招式！換 ${gameState.p2.name}`, 1800);
+    startTurnTimer(400);
     return;
   }
 
+  isSubmittingRound = true;
   const btn = document.getElementById("btnAction");
   btn.disabled = true; btn.textContent = "結算中...";
   document.getElementById("arenaLoading").classList.remove("hidden");
@@ -1316,7 +1723,7 @@ async function submitAction() {
         body: JSON.stringify({ move: moveStr })
       });
       const data = await resp.json();
-      if (!data.ok) { alert(data.error); return; }
+      if (!data.ok) { if (!isAutoTimeout) alert(data.error); return; }
       gameState = data.state;
       renderPursuitFX(data.pursuit);
     } else {
@@ -1328,7 +1735,7 @@ async function submitAction() {
         body: JSON.stringify(body)
       });
       const data = await resp.json();
-      if (!data.ok) { alert(data.error); return; }
+      if (!data.ok) { if (!isAutoTimeout) alert(data.error); return; }
       gameState = data.state;
       pvpStep = 1; pvpP1Draft = "";
       renderRoundEffectsAndLog(data.round_record);
@@ -1336,14 +1743,17 @@ async function submitAction() {
 
     inp.value = "";
     updateHUD();
-    if (gameState.is_game_over) { playSfx("ko"); showBanner("K.O.!! 比賽結束！", 3800); enterResultPhase(); }
+    if (gameState.is_game_over) { stopTurnTimer(); playSfx("ko"); showBanner("K.O.!! 比賽結束！", 3800); enterResultPhase(); }
+    else startTurnTimer(1100);
   } finally {
+    isSubmittingRound = false;
     document.getElementById("arenaLoading").classList.add("hidden");
     btn.disabled = false; btn.textContent = "出招！";
   }
 }
 
 function enterResultPhase() {
+  stopTurnTimer();
   document.getElementById("controlCard").classList.add("hidden");
   document.getElementById("resultCard").classList.remove("hidden");
   document.getElementById("tauntDisplay").classList.add("hidden");
@@ -1430,6 +1840,7 @@ async function requestFinishReport() {
 }
 
 async function backToMenu() {
+  stopTurnTimer();
   if (onlineRole) {
     stopOnlinePolling();
     await fetch("/api/online/leave", { method: "POST" });
