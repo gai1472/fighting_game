@@ -48,18 +48,36 @@ Prompt Fighter 是一款結合多階段大型語言模型（LLM）思維鏈的�
 | :--- | :--- | :--- | :--- |
 | 任務 1 | `prompts/task1_move_generator.txt` | 結合本地 `data/classic_combos.json`（RAG 檢索）將玩家文字解析為招式 JSON | 否（原始輸入＋RAG） |
 | 任務 2 | `prompts/task2_balance_arbiter.txt` | 審查並修正任務 1 的數值，攔截 Prompt Injection 與失衡招式 | 是（消化任務 1） |
-| 任務 3 | `prompts/task3_combo_and_clash.txt` | 以 `reasoning_effort="low"` 搭配 RAG 圖鑑判定連招與經典致敬並撰寫交鋒播報 | 是（消化任務 2、歷史紀錄與 RAG） |
+| 任務 3 | `prompts/task3_combo_and_clash.txt` | 以 `reasoning_effort="minimal"` 搭配 RAG 圖鑑與本地保底判定連招與經典致敬並撰寫交鋒播報 | 是（消化任務 2、歷史紀錄與 RAG） |
 | 任務 4 | `prompts/task4_ai_fighter.txt` | PvE 模式下依 C/B/A/S 等級策略分析戰況並生成招式 | 是（消化雙方過往紀錄） |
 | 任務 5 | `prompts/task5_post_match_review.txt` | 消化整場對戰 JSON，撰寫賽後深度戰報與亮點頒獎 | 是（消化整場所有輸出） |
 | 任務 6 | `prompts/task6_defeat_coach.txt` | PvE 玩家挑戰失敗時，由勝出 AI 針對實戰弱點給予一句話技術講評 | 是（消化整場實戰數據） |
 
 ## 6. 執行與外網連線方式
 
-### 安裝依賴與啟動遊戲
+### 從 GitHub 下載與安裝
+
+#### 房主 / 單人遊玩（需要安裝依賴套件）
 
 ```powershell
-cd C:\Users\jetts\Desktop\IAI\hw5\lab2_2_fighting_game
+git clone https://github.com/gai1472/fighting_game.git
+cd fighting_game
 pip install -r requirements.txt
+```
+
+#### 朋友加入雲端房間（免 API Key、免安裝任何第三方套件）
+
+```powershell
+git clone https://github.com/gai1472/fighting_game.git
+cd fighting_game
+python web_app.py
+```
+
+#### 已下載過專案要更新至最新版本
+
+```powershell
+cd fighting_game
+git pull
 ```
 
 #### 方式一：街機網頁版（推薦，含 Canvas 2D 格鬥動畫、血條特效、合成音效、34 角色圖鑑抽屜與雙機雲端跨網對戰）
