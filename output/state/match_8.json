@@ -1,0 +1,123 @@
+{
+  "match_id": 8,
+  "mode": "pve",
+  "ai_difficulty": "S",
+  "ai_difficulty_title": "S 級｜無極宗師（終極魔王）",
+  "started_at": "2026-12-04 16:09:14",
+  "config": {
+    "model": "gpt-5-nano",
+    "initial_hp": 500,
+    "initial_sp": 100,
+    "max_sp": 100,
+    "sp_regen_per_round": 20,
+    "element_cycle": "火 > 風 > 雷 > 水 > 火；物理中立"
+  },
+  "players": [
+    {
+      "name": "gaink",
+      "hp": 428,
+      "max_hp": 500,
+      "sp": 90,
+      "sp_regen": 20,
+      "is_ai": false
+    },
+    {
+      "name": "AI 無極宗師 [S]",
+      "hp": 531,
+      "max_hp": 600,
+      "sp": 85,
+      "sp_regen": 25,
+      "is_ai": true
+    }
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "p1": {
+        "raw_input": "[輕] 鎖鏈勾抓",
+        "task1_generated": {
+          "move_name": "鎖鏈勾抓",
+          "element": "火",
+          "damage": 90,
+          "sp_cost": 40,
+          "description": "以地獄忍者的鎖鏈束縛對手，猛然拉近並以烈焰處決，火焰灼燒伴隨快速拉扯的致命攻擊。"
+        },
+        "task2_arbiter": {
+          "move_name": "鎖鏈勾抓",
+          "element": "火",
+          "damage": 55,
+          "sp_cost": 30,
+          "description": "以地獄忍者的鎖鏈束縛對手，猛然拉近並以烈焰處決，火焰灼燒伴隨快速拉扯的致命攻擊。",
+          "adjusted": true,
+          "arbiter_note": "依指定【輕招】力道鎖定：傷害 55、消耗 30 SP。",
+          "is_guard": false,
+          "guard_cooldown_blocked": false
+        },
+        "cast_success": true,
+        "element_multiplier": 1.25,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 69
+      },
+      "p2": {
+        "ai_tactical_thought": "以S級無極宗師之冠，預判對手下回合可能連招，主動克制並布置Tier2精妙控場套路，同時穩住SP以高壓逼迫對手失誤。",
+        "raw_input": "風之呼喚以雷霆鎖鏈，控場破防並結束於水火連環之擊",
+        "task1_generated": {
+          "move_name": "風雷水鏈斷",
+          "element": "風",
+          "damage": 85,
+          "sp_cost": 40,
+          "description": "以風之氣勁牽引雷霆之鏈，控場破防化作水火連環的終結擊"
+        },
+        "task2_arbiter": {
+          "move_name": "風雷水鏈斷",
+          "element": "風",
+          "damage": 85,
+          "sp_cost": 40,
+          "description": "以風之氣勁牽引雷霆之鏈，控場破防化作水火連環的終結擊",
+          "adjusted": false,
+          "arbiter_note": "數值符合中招能量守恆區間，維持原判。",
+          "is_guard": false,
+          "guard_cooldown_blocked": false
+        },
+        "cast_success": true,
+        "element_multiplier": 0.85,
+        "combo_tier": 0,
+        "combo_multiplier": 1.0,
+        "combo_reason": "尚無前招紀錄，無連招加成。",
+        "classic_homage": "",
+        "combo_chain_reset": false,
+        "combo_reset_reason": "",
+        "final_damage_dealt": 72
+      },
+      "clash_narration": "Gaink 跨步催動地獄鎖鏈，火焰爆裂灼燒對手。對上 AI 無極宗師，風雷水鏈斷的雷霆與水霧相互纏繞，牽引間距，緊跟著烈焰收尾，場上氣勢如同被點燃的戰場。",
+      "exhaustion_pursuit": null,
+      "post_round_state": {
+        "p1": {
+          "name": "gaink",
+          "hp": 428,
+          "max_hp": 500,
+          "sp": 90,
+          "sp_regen": 20,
+          "is_ai": false
+        },
+        "p2": {
+          "name": "AI 無極宗師 [S]",
+          "hp": 531,
+          "max_hp": 600,
+          "sp": 85,
+          "sp_regen": 25,
+          "is_ai": true
+        }
+      }
+    }
+  ],
+  "winner": null,
+  "winner_taunt": null,
+  "defeat_coaching_comment": null,
+  "ended_at": null
+}

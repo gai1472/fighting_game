@@ -217,14 +217,22 @@
   <!-- Setup Screen -->
   <section id="setupScreen" class="card">
     <h2 style="margin-bottom:14px;font-size:19px;">對戰設定</h2>
-    <div class="grid-2" style="margin-bottom:14px;">
+    <div class="grid-4" style="margin-bottom:14px;">
       <button class="mode-btn active" id="modePve" onclick="selectMode('pve')">
-        <div style="font-size:16px;font-weight:800;color:var(--p1);">單人挑戰 AI（PvE）</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">支援 C / B / A / S 四等級難度，敗北時觸發 AI 嘴砲技術講評</div>
+        <div style="font-size:15px;font-weight:800;color:var(--p1);">單人挑戰 AI（PvE）</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">C / B / A / S 四等級與敗北嘴砲講評</div>
       </button>
       <button class="mode-btn" id="modePvp" onclick="selectMode('local_pvp')">
-        <div style="font-size:16px;font-weight:800;color:var(--p2);">本機雙人對戰（Local PvP）</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">兩步驟秘密盲出、支援雙人強弱讓分設定與勝者勝利宣言</div>
+        <div style="font-size:15px;font-weight:800;color:var(--p2);">本機雙人（Local PvP）</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">同電腦兩步驟盲出與讓分設定</div>
+      </button>
+      <button class="mode-btn" id="modeHost" onclick="selectMode('online_host')">
+        <div style="font-size:15px;font-weight:800;color:var(--gold);">雲端開房（Host）</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">產生 4 碼代碼，雙方各自瀏覽器跨網對打</div>
+      </button>
+      <button class="mode-btn" id="modeJoin" onclick="selectMode('online_join')">
+        <div style="font-size:15px;font-weight:800;color:#4ade80;">加入房間（免 API Key）</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">輸入房主 4 碼代碼即刻開戰</div>
       </button>
     </div>
 
@@ -234,13 +242,17 @@
     </div>
 
     <div class="grid-2" style="margin-bottom:14px;">
-      <div>
-        <label>玩家 1 名稱</label>
+      <div id="p1NameWrap">
+        <label id="p1NameLabel">玩家 1 名稱</label>
         <input type="text" id="inpP1Name" value="玩家1">
       </div>
       <div id="p2NameWrap" class="hidden">
-        <label>玩家 2 名稱</label>
+        <label id="p2NameLabel">玩家 2 名稱</label>
         <input type="text" id="inpP2Name" value="玩家2">
+      </div>
+      <div id="roomCodeWrap" class="hidden">
+        <label>4 碼雲端房間代碼（向房主取得）</label>
+        <input type="text" id="inpRoomCode" placeholder="例如：A7K9" maxlength="4" style="text-transform:uppercase;letter-spacing:4px;font-weight:800;font-size:16px;">
       </div>
     </div>
 
@@ -248,7 +260,7 @@
       <div style="font-size:13px;font-weight:700;color:var(--gold);margin-bottom:10px;">雙人個別數值（強弱讓分設定）</div>
       <div class="grid-2">
         <div>
-          <label>玩家 1（HP / 初始 SP / 每回合 SP 回復）</label>
+          <label>玩家 1 / 房主（HP / 初始 SP / 每回合 SP 回復）</label>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
             <input type="number" id="p1Hp" value="500" min="100" max="2000">
             <input type="number" id="p1Sp" value="100" min="0" max="100">
@@ -256,7 +268,7 @@
           </div>
         </div>
         <div>
-          <label>玩家 2（HP / 初始 SP / 每回合 SP 回復）</label>
+          <label>玩家 2 / 挑戰者（HP / 初始 SP / 每回合 SP 回復）</label>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
             <input type="number" id="p2Hp" value="500" min="100" max="2000">
             <input type="number" id="p2Sp" value="100" min="0" max="100">
@@ -266,7 +278,7 @@
       </div>
     </div>
 
-    <div class="grid-2" style="align-items:end;margin-bottom:16px;">
+    <div id="apiSection" class="grid-2" style="align-items:end;margin-bottom:16px;">
       <div>
         <label id="apiKeyLabel">OpenAI API Key（僅暫存於本機記憶體，不寫入硬碟）</label>
         <input type="password" id="inpApiKey" placeholder="sk-proj-...">
@@ -277,8 +289,18 @@
       </div>
     </div>
 
+    <div id="onlineWaitBox" class="hidden" style="margin-bottom:14px;padding:18px;background:rgba(255,209,102,0.1);border:2px solid var(--gold);border-radius:12px;text-align:center;">
+      <div style="font-size:13px;color:var(--muted);">雲端房間已建立，請將下方 4 碼代碼告訴朋友（朋友執行 python web_app.py 選「加入房間」即可免 API Key 開戰）：</div>
+      <div id="displayRoomCode" style="font-size:44px;font-weight:900;letter-spacing:10px;color:var(--gold);margin:10px 0;">----</div>
+      <div id="waitStatusText" style="font-size:13px;color:var(--p1);">等待對手加入中...</div>
+      <div style="margin-top:10px;">
+        <button class="btn-ghost" onclick="copyRoomCode()">複製代碼</button>
+        <button class="btn-ghost" onclick="cancelOnlineWait()">取消開房</button>
+      </div>
+    </div>
+
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-      <div style="font-size:12px;color:var(--muted);">屬性克制：火 &gt; 風 &gt; 雷 &gt; 水 &gt; 火（×1.25 / ×0.85）｜物理中立｜雙機雲端連線請使用指令列版模式 3/5</div>
+      <div style="font-size:12px;color:var(--muted);">屬性克制：火 &gt; 風 &gt; 雷 &gt; 水 &gt; 火（×1.25 / ×0.85）｜物理中立｜雲端房間走標準 HTTPS 443 埠穿透學校網路</div>
       <button class="btn-primary" id="btnStart" onclick="startMatch()">開始對戰 FIGHT!</button>
     </div>
   </section>
@@ -377,6 +399,10 @@ let pvpStep = 1; // 1 = P1 input, 2 = P2 input
 let pvpP1Draft = "";
 let soundOn = true;
 let audioCtx = null;
+let onlinePollTimer = null;
+let onlineEventIdx = 0;
+let onlineRole = null; // "host" | "client" | null
+let onlineWaitingOpponent = false;
 
 // Canvas animation state
 const canvas = document.getElementById("arena");
@@ -696,9 +722,109 @@ function selectMode(m) {
   selectedMode = m;
   document.getElementById("modePve").classList.toggle("active", m === "pve");
   document.getElementById("modePvp").classList.toggle("active", m === "local_pvp");
+  document.getElementById("modeHost").classList.toggle("active", m === "online_host");
+  document.getElementById("modeJoin").classList.toggle("active", m === "online_join");
   document.getElementById("pveDiffBox").classList.toggle("hidden", m !== "pve");
-  document.getElementById("p2NameWrap").classList.toggle("hidden", m !== "local_pvp");
-  document.getElementById("handicapBox").classList.toggle("hidden", m !== "local_pvp");
+  document.getElementById("p1NameWrap").classList.toggle("hidden", m === "online_join");
+  document.getElementById("p2NameWrap").classList.toggle("hidden", m !== "local_pvp" && m !== "online_join");
+  document.getElementById("roomCodeWrap").classList.toggle("hidden", m !== "online_join");
+  document.getElementById("handicapBox").classList.toggle("hidden", m !== "local_pvp" && m !== "online_host");
+  document.getElementById("apiSection").classList.toggle("hidden", m === "online_join");
+  document.getElementById("p1NameLabel").textContent = m === "online_host" ? "房主名稱（玩家 1）" : "玩家 1 名稱";
+  document.getElementById("p2NameLabel").textContent = m === "online_join" ? "你的角色名稱（玩家 2）" : "玩家 2 名稱";
+  const btn = document.getElementById("btnStart");
+  btn.textContent = m === "online_host" ? "建立雲端房間" : (m === "online_join" ? "加入雲端房間" : "開始對戰 FIGHT!");
+}
+
+function copyRoomCode() {
+  const code = document.getElementById("displayRoomCode").textContent.trim();
+  if (navigator.clipboard && code) navigator.clipboard.writeText(code);
+  showBanner(`已複製代碼 ${code}`, 1500);
+}
+
+async function cancelOnlineWait() {
+  stopOnlinePolling();
+  await fetch("/api/online/leave", { method: "POST" });
+  document.getElementById("onlineWaitBox").classList.add("hidden");
+  document.getElementById("btnStart").disabled = false;
+}
+
+function stopOnlinePolling() {
+  if (onlinePollTimer) { clearInterval(onlinePollTimer); onlinePollTimer = null; }
+  onlineRole = null;
+  onlineEventIdx = 0;
+  onlineWaitingOpponent = false;
+}
+
+function startOnlinePolling() {
+  if (onlinePollTimer) clearInterval(onlinePollTimer);
+  onlinePollTimer = setInterval(async () => {
+    try {
+      const resp = await fetch(`/api/online/poll?since=${onlineEventIdx}`);
+      const data = await resp.json();
+      if (!data.ok) return;
+      onlineEventIdx = data.next_idx;
+      for (const evt of data.events || []) {
+        handleOnlineEvent(evt);
+      }
+    } catch (e) {}
+  }, 850);
+}
+
+function handleOnlineEvent(evt) {
+  if (evt.type === "web_match_start") {
+    gameState = evt.state;
+    onlineWaitingOpponent = false;
+    fighters.p1.ko = false; fighters.p2.ko = false;
+    document.getElementById("onlineWaitBox").classList.add("hidden");
+    document.getElementById("battleLog").innerHTML = "";
+    document.getElementById("setupScreen").classList.add("hidden");
+    document.getElementById("battleScreen").classList.remove("hidden");
+    document.getElementById("btnBackMenu").classList.remove("hidden");
+    document.getElementById("resultCard").classList.add("hidden");
+    document.getElementById("controlCard").classList.remove("hidden");
+    updateHUD();
+    showBanner(`連線對戰開始！房間 ${gameState.room_code}`, 2400);
+  } else if (evt.type === "web_opponent_ready") {
+    showBanner("對手已鎖定招式！", 1500);
+  } else if (evt.type === "web_round_result") {
+    onlineWaitingOpponent = false;
+    gameState = evt.state;
+    renderRoundEffectsAndLog(evt.round_record);
+    document.getElementById("inpMove").value = "";
+    selectTier("輕");
+    updateHUD();
+    if (gameState.is_game_over) {
+      playSfx("ko");
+      showBanner("K.O.!! 比賽結束！", 4000);
+      enterResultPhase();
+    }
+  } else if (evt.type === "web_pursuit_result") {
+    onlineWaitingOpponent = false;
+    gameState = evt.state;
+    const ep = evt.pursuit;
+    const atkKey = ep.attacker === gameState.p1.name ? "p1" : "p2";
+    const defKey = atkKey === "p1" ? "p2" : "p1";
+    spawnAttackFX(atkKey, defKey, ep.task2_arbiter.element, ep.final_damage_dealt, false, "");
+    appendLog(`<b style="color:var(--gold)">[免費追擊]</b> ${ep.attacker} 使出 <b>${ep.task2_arbiter.move_name}</b>（${ep.task2_arbiter.element}）=> 造成 <b>${ep.final_damage_dealt}</b> 點傷害！<br><span style="color:var(--muted)">${ep.narration}</span>`);
+    document.getElementById("inpMove").value = "";
+    selectTier("輕");
+    updateHUD();
+    if (gameState.is_game_over) {
+      playSfx("ko");
+      showBanner("K.O.!! 比賽結束！", 4000);
+      enterResultPhase();
+    }
+  } else if (evt.type === "web_match_over") {
+    gameState = evt.state;
+    showFinalReportUI(evt);
+  } else if (evt.type === "web_error") {
+    onlineWaitingOpponent = false;
+    alert("連線結算發生錯誤：" + evt.error);
+    updateHUD();
+  } else if (evt.type === "web_closed") {
+    showBanner(evt.message || "雲端房間已關閉", 3500);
+  }
 }
 
 function selectDiff(lv) {
@@ -722,8 +848,61 @@ function selectTier(tier) {
 
 async function startMatch() {
   const btn = document.getElementById("btnStart");
-  btn.disabled = true; btn.textContent = "啟動中...";
+  btn.disabled = true; btn.textContent = "連線處理中...";
   try {
+    const p1Stats = {
+      hp: parseInt(document.getElementById("p1Hp").value || "500"),
+      sp: parseInt(document.getElementById("p1Sp").value || "100"),
+      sp_regen: parseInt(document.getElementById("p1Regen").value || "20"),
+    };
+    const p2Stats = {
+      hp: parseInt(document.getElementById("p2Hp").value || "500"),
+      sp: parseInt(document.getElementById("p2Sp").value || "100"),
+      sp_regen: parseInt(document.getElementById("p2Regen").value || "20"),
+    };
+
+    if (selectedMode === "online_host") {
+      const resp = await fetch("/api/online/host", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          p1_name: document.getElementById("inpP1Name").value.trim() || "房主",
+          api_key: document.getElementById("inpApiKey").value.trim(),
+          use_mock: document.getElementById("chkMock").checked,
+          p1_stats: p1Stats,
+          p2_stats: p2Stats,
+        })
+      });
+      const data = await resp.json();
+      if (!data.ok) { alert("開房失敗：" + data.error); btn.disabled = false; selectMode(selectedMode); return; }
+      onlineRole = "host";
+      onlineEventIdx = 0;
+      document.getElementById("displayRoomCode").textContent = data.room_code;
+      document.getElementById("waitStatusText").textContent = "等待對手輸入代碼加入中...";
+      document.getElementById("onlineWaitBox").classList.remove("hidden");
+      startOnlinePolling();
+      return;
+    }
+
+    if (selectedMode === "online_join") {
+      const code = document.getElementById("inpRoomCode").value.trim().toUpperCase();
+      const resp = await fetch("/api/online/join", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          room_code: code,
+          p2_name: document.getElementById("inpP2Name").value.trim() || "挑戰者",
+        })
+      });
+      const data = await resp.json();
+      if (!data.ok) { alert("加入失敗：" + data.error); btn.disabled = false; selectMode(selectedMode); return; }
+      onlineRole = "client";
+      onlineEventIdx = 0;
+      document.getElementById("displayRoomCode").textContent = data.room_code;
+      document.getElementById("waitStatusText").textContent = "已連線至房間！等待房主同步開戰...";
+      document.getElementById("onlineWaitBox").classList.remove("hidden");
+      startOnlinePolling();
+      return;
+    }
+
     const body = {
       mode: selectedMode,
       ai_difficulty: selectedDiff,
@@ -731,21 +910,14 @@ async function startMatch() {
       p2_name: document.getElementById("inpP2Name").value.trim() || "玩家2",
       api_key: document.getElementById("inpApiKey").value.trim(),
       use_mock: document.getElementById("chkMock").checked,
-      p1_stats: {
-        hp: parseInt(document.getElementById("p1Hp").value || "500"),
-        sp: parseInt(document.getElementById("p1Sp").value || "100"),
-        sp_regen: parseInt(document.getElementById("p1Regen").value || "20"),
-      },
-      p2_stats: {
-        hp: parseInt(document.getElementById("p2Hp").value || "500"),
-        sp: parseInt(document.getElementById("p2Sp").value || "100"),
-        sp_regen: parseInt(document.getElementById("p2Regen").value || "20"),
-      }
+      p1_stats: p1Stats,
+      p2_stats: p2Stats,
     };
     const resp = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await resp.json();
     if (!data.ok) { alert("啟動失敗：" + data.error); return; }
 
+    stopOnlinePolling();
     gameState = data.state;
     pvpStep = 1; pvpP1Draft = "";
     fighters.p1.ko = false; fighters.p2.ko = false;
@@ -758,7 +930,9 @@ async function startMatch() {
     updateHUD();
     showBanner("ROUND 1 — FIGHT!", 1800);
   } finally {
-    btn.disabled = false; btn.textContent = "開始對戰 FIGHT!";
+    if (selectedMode !== "online_host" && selectedMode !== "online_join") {
+      btn.disabled = false; selectMode(selectedMode);
+    }
   }
 }
 
@@ -766,7 +940,8 @@ function updateHUD() {
   const s = gameState;
   if (!s) return;
   document.getElementById("hudRound").textContent = s.is_game_over ? "KO" : (s.round_num + 1);
-  document.getElementById("hudModeSub").textContent = s.mode === "pve" ? `PvE [${s.ai_difficulty}]` : "Local PvP";
+  document.getElementById("hudModeSub").textContent =
+    s.mode === "pve" ? `PvE [${s.ai_difficulty}]` : (s.mode === "network_pvp" ? `雲端 ${s.room_code}` : "Local PvP");
 
   for (const [k, p] of [["p1", s.p1], ["p2", s.p2]]) {
     document.getElementById(`hud${k.toUpperCase()}Name`).textContent = p.name;
@@ -782,15 +957,21 @@ function updateHUD() {
     fighters[k].ko = p.hp <= 0;
   }
 
+  const myKey = onlineRole === "client" ? "p2" : "p1";
   const pursuitBox = document.getElementById("pursuitAlert");
   const guardBtn = document.getElementById("btnGuardTier");
+  const btnAction = document.getElementById("btnAction");
   const activePlayer = s.pending_pursuit
     ? s[s.pending_pursuit]
-    : (s.mode === "local_pvp" && pvpStep === 2 ? s.p2 : s.p1);
+    : (onlineRole ? s[myKey] : (s.mode === "local_pvp" && pvpStep === 2 ? s.p2 : s.p1));
+
+  const isMyPursuitTurn = !s.pending_pursuit || !onlineRole || s.pending_pursuit === myKey;
 
   if (s.pending_pursuit) {
     pursuitBox.classList.remove("hidden");
-    pursuitBox.textContent = `★ 精神力枯竭觸發！【${activePlayer.name}】獲得一次無條件免費追擊（0 SP，對手無法防禦），請選力道 1~4！`;
+    pursuitBox.textContent = isMyPursuitTurn
+      ? `★ 精神力枯竭觸發！【${activePlayer.name}】獲得一次無條件免費追擊（0 SP，對手無法防禦），請選力道 1~4！`
+      : `★ 精神力枯竭！等待對手【${activePlayer.name}】發動免費追擊...`;
     guardBtn.disabled = true;
     if (selectedTier === "guard") selectTier("必殺");
   } else {
@@ -800,9 +981,18 @@ function updateHUD() {
     if (activePlayer.last_action_was_guard && selectedTier === "guard") selectTier("輕");
   }
 
+  btnAction.disabled = onlineWaitingOpponent || !isMyPursuitTurn;
+  btnAction.textContent = onlineWaitingOpponent ? "等待對手與結算..." : "出招！";
+
   const promptEl = document.getElementById("turnPrompt");
   if (s.pending_pursuit) {
-    promptEl.textContent = `[${activePlayer.name} 免費追擊] 請選擇力道並描述終結招式：`;
+    promptEl.textContent = isMyPursuitTurn
+      ? `[${activePlayer.name} 免費追擊] 請選擇力道並描述終結招式：`
+      : `等待對手【${activePlayer.name}】發動免費追擊...`;
+  } else if (onlineRole) {
+    promptEl.textContent = onlineWaitingOpponent
+      ? `[${s[myKey].name}] 你已鎖定招式，等待對手輸入並由房主結算...`
+      : `[${s[myKey].name}] 雲端同步出招：請選力道並輸入招式描述`;
   } else if (s.mode === "local_pvp") {
     promptEl.textContent = pvpStep === 1
       ? `[${s.p1.name} 秘密輸入中] 請 ${s.p2.name} 暫時別看螢幕，選力道並輸入招式：`
@@ -810,6 +1000,28 @@ function updateHUD() {
   } else {
     promptEl.textContent = `[${s.p1.name}] 請先選擇力道編號，再輸入招式描述：`;
   }
+}
+
+function renderRoundEffectsAndLog(r) {
+  const m1 = r.p1.task2_arbiter, m2 = r.p2.task2_arbiter;
+  spawnAttackFX("p1", "p2", m1.element, r.p1.final_damage_dealt, m1.is_guard && r.p1.cast_success, r.p1.classic_homage);
+  setTimeout(() => {
+    spawnAttackFX("p2", "p1", m2.element, r.p2.final_damage_dealt, m2.is_guard && r.p2.cast_success, r.p2.classic_homage);
+  }, 360);
+
+  const h1 = r.p1.classic_homage ? `<span class="tag tag-homage">★ ${r.p1.classic_homage}</span>` : "";
+  const h2 = r.p2.classic_homage ? `<span class="tag tag-homage">★ ${r.p2.classic_homage}</span>` : "";
+  const a1 = m1.adjusted ? `<span class="tag tag-adj">裁判修正</span>` : "";
+  const a2 = m2.adjusted ? `<span class="tag tag-adj">裁判修正</span>` : "";
+  let html = `<b>第 ${r.round} 回合</b>｜${r.clash_narration}<br>`
+    + `• <span class="p1-color">${gameState.p1.name}</span>：${m1.move_name}（${m1.element}，SP ${m1.sp_cost}）${a1}${h1} => <b>${r.p1.final_damage_dealt} 傷</b>（Tier ${r.p1.combo_tier}）<br>`
+    + `• <span class="p2-color">${gameState.p2.name}</span>：${m2.move_name}（${m2.element}，SP ${m2.sp_cost}）${a2}${h2} => <b>${r.p2.final_damage_dealt} 傷</b>（Tier ${r.p2.combo_tier}）`;
+  if (r.exhaustion_pursuit) {
+    const ep = r.exhaustion_pursuit;
+    setTimeout(() => spawnAttackFX("p2", "p1", ep.task2_arbiter.element, ep.final_damage_dealt, false, ""), 760);
+    html += `<br><b style="color:var(--gold)">[精神力枯竭追擊]</b> ${ep.attacker} 免費使出 ${ep.task2_arbiter.move_name} => <b>${ep.final_damage_dealt} 傷</b>！`;
+  }
+  appendLog(html);
 }
 
 function appendLog(html) {
@@ -826,6 +1038,24 @@ async function submitAction() {
   const moveStr = selectedTier === "guard" ? "guard" : `[${selectedTier}] ${inp.value.trim()}`;
   if (selectedTier !== "guard" && !inp.value.trim()) {
     alert("請輸入招式描述！");
+    return;
+  }
+
+  // Online Cloud PvP submission
+  if (onlineRole) {
+    const actionType = gameState.pending_pursuit ? "pursuit" : "move";
+    onlineWaitingOpponent = true;
+    updateHUD();
+    const resp = await fetch("/api/online/action", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: actionType, move: moveStr })
+    });
+    const data = await resp.json();
+    if (!data.ok) {
+      onlineWaitingOpponent = false;
+      alert(data.error);
+      updateHUD();
+    }
     return;
   }
 
@@ -869,26 +1099,7 @@ async function submitAction() {
       gameState = data.state;
       pvpStep = 1; pvpP1Draft = "";
 
-      const r = data.round_record;
-      const m1 = r.p1.task2_arbiter, m2 = r.p2.task2_arbiter;
-      spawnAttackFX("p1", "p2", m1.element, r.p1.final_damage_dealt, m1.is_guard && r.p1.cast_success, r.p1.classic_homage);
-      setTimeout(() => {
-        spawnAttackFX("p2", "p1", m2.element, r.p2.final_damage_dealt, m2.is_guard && r.p2.cast_success, r.p2.classic_homage);
-      }, 360);
-
-      const h1 = r.p1.classic_homage ? `<span class="tag tag-homage">★ ${r.p1.classic_homage}</span>` : "";
-      const h2 = r.p2.classic_homage ? `<span class="tag tag-homage">★ ${r.p2.classic_homage}</span>` : "";
-      const a1 = m1.adjusted ? `<span class="tag tag-adj">裁判修正</span>` : "";
-      const a2 = m2.adjusted ? `<span class="tag tag-adj">裁判修正</span>` : "";
-      let html = `<b>第 ${r.round} 回合</b>｜${r.clash_narration}<br>`
-        + `• <span class="p1-color">${gameState.p1.name}</span>：${m1.move_name}（${m1.element}，SP ${m1.sp_cost}）${a1}${h1} => <b>${r.p1.final_damage_dealt} 傷</b>（Tier ${r.p1.combo_tier}）<br>`
-        + `• <span class="p2-color">${gameState.p2.name}</span>：${m2.move_name}（${m2.element}，SP ${m2.sp_cost}）${a2}${h2} => <b>${r.p2.final_damage_dealt} 傷</b>（Tier ${r.p2.combo_tier}）`;
-      if (r.exhaustion_pursuit) {
-        const ep = r.exhaustion_pursuit;
-        setTimeout(() => spawnAttackFX("p2", "p1", ep.task2_arbiter.element, ep.final_damage_dealt, false, ""), 760);
-        html += `<br><b style="color:var(--gold)">[精神力枯竭追擊]</b> ${ep.attacker} 免費使出 ${ep.task2_arbiter.move_name} => <b>${ep.final_damage_dealt} 傷</b>！`;
-      }
-      appendLog(html);
+      renderRoundEffectsAndLog(data.round_record);
     }
 
     inp.value = "";
@@ -915,8 +1126,24 @@ function enterResultPhase() {
 
   const s = gameState;
   const isDraw = s.p1.hp <= 0 && s.p2.hp <= 0;
-  const winnerName = isDraw ? "平手（雙方同歸於盡）" : (s.p1.hp > 0 ? s.p1.name : s.p2.name);
+  const winnerKey = isDraw ? null : (s.p1.hp > 0 ? "p1" : "p2");
+  const winnerName = isDraw ? "平手（雙方同歸於盡）" : s[winnerKey].name;
   document.getElementById("winnerTitle").textContent = `比賽結束！勝者：${winnerName}`;
+
+  if (onlineRole) {
+    const myKey = onlineRole === "client" ? "p2" : "p1";
+    if (!isDraw && winnerKey === myKey) {
+      document.getElementById("tauntInputBox").classList.remove("hidden");
+      document.getElementById("inpTaunt").value = "";
+    } else {
+      document.getElementById("tauntInputBox").classList.add("hidden");
+      document.getElementById("reviewLoading").classList.remove("hidden");
+      document.getElementById("reviewLoading").textContent = isDraw
+        ? "正在生成賽後深度戰報，請稍候..."
+        : `等待勝者【${winnerName}】發表勝利宣言並生成賽後戰報...`;
+    }
+    return;
+  }
 
   if (s.mode === "local_pvp" && !isDraw) {
     document.getElementById("tauntInputBox").classList.remove("hidden");
@@ -927,18 +1154,9 @@ function enterResultPhase() {
   }
 }
 
-async function requestFinishReport() {
+function showFinalReportUI(data) {
   document.getElementById("tauntInputBox").classList.add("hidden");
-  document.getElementById("reviewLoading").classList.remove("hidden");
-  const taunt = document.getElementById("inpTaunt").value.trim();
-  const resp = await fetch("/api/finish", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ winner_taunt: taunt })
-  });
-  const data = await resp.json();
   document.getElementById("reviewLoading").classList.add("hidden");
-  if (!data.ok) { alert("生成戰報失敗：" + data.error); return; }
-
   if (data.winner_taunt && data.winner_taunt.text) {
     const tb = document.getElementById("tauntDisplay");
     tb.textContent = `【勝者勝利宣言】${data.winner_taunt.from} 對 ${data.winner_taunt.to} 喊話：「${data.winner_taunt.text}」`;
@@ -952,13 +1170,49 @@ async function requestFinishReport() {
   const rev = document.getElementById("reviewOutput");
   rev.textContent = data.review_text;
   rev.classList.remove("hidden");
-  document.getElementById("savePaths").textContent = `已自動存檔：${data.state_path} ｜ ${data.review_path}`;
+  if (data.state_path) {
+    document.getElementById("savePaths").textContent = `已自動存檔：${data.state_path} ｜ ${data.review_path}`;
+  }
 }
 
-function backToMenu() {
+async function requestFinishReport() {
+  document.getElementById("tauntInputBox").classList.add("hidden");
+  document.getElementById("reviewLoading").classList.remove("hidden");
+  document.getElementById("reviewLoading").textContent = "正在生成賽後深度戰報與嘴砲講評，請稍候...";
+  const taunt = document.getElementById("inpTaunt").value.trim();
+
+  if (onlineRole) {
+    await fetch("/api/online/action", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "taunt", winner_taunt: taunt })
+    });
+    return;
+  }
+
+  const resp = await fetch("/api/finish", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ winner_taunt: taunt })
+  });
+  const data = await resp.json();
+  if (!data.ok) {
+    document.getElementById("reviewLoading").classList.add("hidden");
+    alert("生成戰報失敗：" + data.error);
+    return;
+  }
+  showFinalReportUI(data);
+}
+
+async function backToMenu() {
+  if (onlineRole) {
+    stopOnlinePolling();
+    await fetch("/api/online/leave", { method: "POST" });
+  }
+  document.getElementById("onlineWaitBox").classList.add("hidden");
   document.getElementById("battleScreen").classList.add("hidden");
   document.getElementById("setupScreen").classList.remove("hidden");
   document.getElementById("btnBackMenu").classList.add("hidden");
+  document.getElementById("btnStart").disabled = false;
+  selectMode(selectedMode);
 }
 
 boot();
